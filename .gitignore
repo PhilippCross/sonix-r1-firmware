@@ -1,0 +1,75 @@
+.DS_Store
+__pycache__/
+
+sonix-player/sonix_player
+sonix-player/sonix_player_debug
+sonix-player/sonix_player_host
+sonix-player/sonix_player_host_ui_test
+sonix-player/sonix_player_host_mono_capacity_test
+sonix-player/sonix_player_host_mono_studio_test
+sonix-player/sonix_launch
+sonix-player/sonix_recovery_r1
+sonix-packer/sonix_recovery_r1
+sonix-packer/r1-recovery-ro.bin
+
+sonix-player/build_target
+sonix-player/build_host
+sonix-player/build_gen
+
+# The streaming keys: in the clear, the key that seals them, and the sealed
+# file, which only a player built with that key can open.
+streaming-keys.ini
+streaming-keys.key
+streaming-keys.bin
+
+sonix-player/audio-target
+
+sonix-player/compile_commands.json
+sonix-player/rockbox-toolchain
+
+sonix-player/lvgl/
+sonix-player/opus-1.4/
+sonix-player/wavpack-*
+sonix-player/opusfile-*
+sonix-player/libogg-*
+sonix-player/freetype-*
+
+sonix-player/opus-1.4.tar.gz
+sonix-player/opusfile-0.12.tar.gz
+sonix-player/wavpack-5.6.0.tar.bz2
+sonix-player/libogg-1.3.5.tar.gz
+sonix-player/freetype-2.13.3.tar.xz
+
+sonix-packer/r3proii.upt
+sonix-packer/r1.upt
+sonix-packer/sonix_player
+sonix-packer/r3proii_original.upt
+sonix-packer/r1_original.upt
+sonix-packer/sonix_launch
+sonix-player/sonix_player_host_stream_search_test
+
+# --- Added 2026-12-15: entries the list above had fallen behind on ---
+# Library sources and tarballs, whatever version the Makefile asks for now
+# (the names above are of the previous versions).
+sonix-player/opus-*/
+sonix-player/*.tar.gz
+sonix-player/*.tar.xz
+sonix-player/*.tar.bz2
+# Install prefixes the Makefile fills in.
+sonix-player/ffmpeg-target/
+sonix-player/freetype-target/
+sonix-player/rockboxdev/tmp/
+# Every host binary, test builds included.
+sonix-player/sonix_player_host*
+# Stock firmware, whatever its version suffix.
+sonix-packer/*_original*.upt
+# Test binaries built by `make test`.
+sonix-player/build_test/
+
+# Hand-made backups (file.c.bak-xxx, .pre-xxx, .broken-xxx, .new-xxx): git
+# history keeps the old version; a copy next to the source only gets packed,
+# grepped and edited by mistake.
+*.bak-*
+*.pre-*
+*.broken-*
+*.new-*

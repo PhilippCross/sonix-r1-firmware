@@ -1,0 +1,23 @@
+[qobuz]
+app_id = 
+app_secret = 
+
+[tidal]
+client_id = 
+client_secret = 
+
+[podcast]
+api_key = 
+api_secret = 
+
+[lastfm]
+api_key = 
+api_secret = 
+
+; Yandex Music. client_header is a whole header line,
+; "X-Yandex-Music-Client: <name>/<version>".
+[yandex]
+client_id = 
+client_secret = 
+sign_key = 
+client_header = 

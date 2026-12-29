@@ -1,0 +1,14 @@
+Test-image daemon: the same BlueALSA 4.3.1 build as bluealsa-r1 plus the
+receiver trace markers, so an LDAC session can be read back off the card.
+
+source tree: /root/sonix/xbuild/work/bluealsa-4.3.1 (4.3.1 orig tarball)
+patches:     sonix-player/tools/bluealsa/bluealsa-4.3.1-ldac-sink-rx-trace.patch
+             (rate table untouched - the receiver offers 44.1, 48, 88.2, 96 kHz)
+what it logs: "LDAC RX: opened ..." with the negotiated rate and the socket
+             MTU (l2cap mtu omtu/imtu), "LDAC RX: first data from the phone:
+             N bytes", then periodic read/decode counters.  A session with no
+             media shows the OPEN line and no "first data" line - that is what
+             identified the 672/673-byte MTU mismatch.
+built with:  /mnt/c/uncens/tmp-ls/buildba-trace.sh
+shipped as:  /usr/bin/bluealsa through the log wrapper the packer installs
+             (R1_BLUEALSA_LOG=1), which keeps the process name 'bluealsa'.

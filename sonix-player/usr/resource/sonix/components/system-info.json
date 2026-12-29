@@ -1,0 +1,7 @@
+{
+    "device-name": "HiBy R1",
+    "dac-info": "Cirrus Logic CS43131",
+    "ota-repo": "PhilippCross/sonix-r1-firmware",
+    "OS_version": "1.5.5",
+    "build_version": "030920262043"
+}

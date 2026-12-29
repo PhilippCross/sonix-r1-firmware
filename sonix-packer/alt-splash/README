@@ -1,0 +1,19 @@
+Alternative boot splash sets
+============================
+
+The splash that /etc/init.d/S11jpeg_display_shell draws at power-on comes from
+assets/R1/etc/logo.jpeg, logo1.jpeg and logo2.jpeg.  Only those three files
+travel into the image; the sets here stay in the tree.
+
+  rekkod/   the dark "Rekkod MOD" artwork, one image used for every theme.
+
+To put a set back, copy its three files over assets/R1/etc/logo*.jpeg and
+rebuild:
+
+  cp alt-splash/rekkod/logo.jpeg  assets/R1/etc/logo.jpeg
+  cp alt-splash/rekkod/logo1.jpeg assets/R1/etc/logo1.jpeg
+  cp alt-splash/rekkod/logo2.jpeg assets/R1/etc/logo2.jpeg
+
+Keep in mind that the theme marker selects logo1 (light) and logo2 (dark), so
+a set with a single image shows that image whatever the theme is.  See
+SPLASH.md in the repository root.

@@ -1,0 +1,64 @@
+bluealsa-r1 - audio daemon that receives LDAC at all four rates
+===============================================================
+
+What this is
+------------
+The BlueALSA 4.3.1 daemon, built from source for this player.  The LDAC
+receiver endpoint advertises the rates the decoder supports:
+
+  src/a2dp-ldac.c   struct a2dp_sep a2dp_ldac_sink
+                    .config.capabilities.ldac.sampling_freq
+                    44100 | 48000 | 88200 | 96000
+
+In the shipped binary the receiver's capability byte is 0x3c and the sender's
+is 0x3c as well, which is what the vendor firmware advertises too.
+
+History: this file described a build pinned to 44.1 kHz
+-------------------------------------------------------
+The receiver used to advertise a single rate.  The reason recorded then was
+that BlueZ answers an incoming AVDTP RECONFIGURE with "not supported command"
+(avdtp_reconf_cmd() is a stub in 5.54 and is still a stub upstream), that a
+phone then reconfigured the stream as soon as the playing material did not
+match the negotiated rate, and that the reject ended the channel before a
+single media frame arrived - the receiver page waiting for audio.
+
+That diagnosis was wrong.  The waiting page was the AVDTP media transport
+coming up with the kernel default incoming MTU of 672 bytes while an LDAC
+source sends 673-byte media SDUs, so the kernel discarded every packet; see
+BLUEZ_BUILD.md, bluez-5.54-media-mtu.patch.  With the transport MTU raised
+the same reject costs almost nothing: the phone re-establishes the channel
+and configures it for the new rate on its own.  Verified with a phone asked
+to move between rates - 44.1, 48, 88.2 and 96 kHz were each negotiated and
+played, four RECONFIGURE requests were rejected and each was followed by a
+fresh SET_CONFIGURATION at the requested rate and continuous audio.  There
+is an audible gap of about a second at the switch, which is the re-establish-
+ment, not a failure.
+
+Provenance
+----------
+Source:   bluez-alsa_4.3.1.orig.tar.xz from deb.debian.org
+          (pool/main/b/bluez-alsa/), sha256 5c259eba56040899502845de7a0e98fa6c0ab6f171b802f648ddeadbf27ac341.
+Patch:    none for the rate table.  The earlier
+          sonix-player/tools/bluealsa/bluealsa-4.3.1-ldac-sink-single-rate.patch
+          is kept in the tree as history and is no longer applied by the build.
+Build:    sonix-player/tools/bluealsa/build-r1-daemon.sh, which also records
+          the sysroot it needs (the device's own GLib, D-Bus, ALSA, SBC,
+          fdk-aac, openaptx and LDAC libraries, with the cross glibc headers)
+          and why the compiler must be told _TIME_BITS=32 and -std=gnu11:
+          the cross toolchain's glibc is newer than the device's 2.22 and
+          would otherwise ask for 64-bit time and C23 entry points.
+Check:    tools/system-libs/abicheck.py against the extracted rootfs - every
+          dynamic symbol resolves in the libraries the device really has.
+Receipt:  bluealsa-r1.sha256 next to this file.  sonix_firmware_packer.sh
+          checks the receipt and then reads both capability masks back out of
+          the file it is about to ship with check_ldac_caps.py, which finds
+          the tables through the endpoint name strings, so the check survives
+          a rebuild and a stock daemon cannot end up in an image unnoticed.
+
+Still open
+----------
+This daemon replaces the binary only.  The ALSA plugins in the image are the
+vendor's, of the same 4.3.1 D-Bus interface; rebuilding them from the same
+tree is possible but has no observable effect today.  Answering AVDTP
+RECONFIGURE instead of rejecting it would replace the one-second gap at a
+rate change with a silent switch; that is a feature now, not a prerequisite.

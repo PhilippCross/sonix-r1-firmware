@@ -1,0 +1,998 @@
+#!/bin/bash
+#
+# Builds HiByOS firmware images that boot Sonix Player instead of the stock
+# music player -- one per model, from one binary and one set of assets.
+#
+# Everything it needs sits next to it:
+#
+#   sonix_firmware_packer.sh   this script
+#   r3proii_original.upt       the stock firmware of the R3 Pro II
+#   r1_original.upt            the stock firmware of the R1
+#   sonix_player               the binary to install, the same one for both
+#   sonix_launch               waits for the player and reboots when it exits
+#                              (optional: without it the launcher's shell does)
+#   kernel/xImage-R3PII        a kernel to install instead of the stock one
+#   kernel/xImage-R1           (optional, per model: without it the stock
+#                              kernel stays, untouched)
+#   assets/
+#       R3PII/
+#       R1/
+#       |
+#       v
+#   r3proii.upt                one result per stock firmware present
+#   r1.upt
+#
+# A model whose stock firmware is not here is skipped with a warning, so
+# somebody who owns one of the two players can still run this and get theirs.
+#
+# One complete tree per model, and no shared layer: too much of what goes into
+# an image belongs to the machine it is going into -- the touch driver is built
+# against that kernel, the boot logos are drawn for that panel, and the audio
+# pieces answer to that hardware. The files that really are the same in both,
+# the language files and some of the images, are cheaper to copy than a rule
+# about which layer wins.
+#
+# What that costs is the two trees drifting apart, so before each image this
+# script lists the files the OTHER model has and this one does not. Usually
+# that is deliberate; the once it is not, it says so.
+#
+# No questions asked: run it and it does the lot.
+
+set -euo pipefail
+export COLUMNS=1
+
+# --- terminal colours ---
+RED='\033[1;31m'
+GREEN='\033[1;32m'
+BLUE='\033[0;34m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+# Homebrew, for macOS.
+export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+
+say()  { echo -e "$@"; }
+step() { echo -e "${BLUE}==>${NC} $*"; }
+warn() { echo -e "${YELLOW}!!${NC}  $*"; }
+die()  { echo -e "${RED}Error:${NC} $*" >&2; exit 1; }
+
+# ==========================================================================
+# Where everything lives
+# ==========================================================================
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+
+PLAYER_BIN="$SCRIPT_DIR/sonix_player"
+LAUNCH_BIN="$SCRIPT_DIR/sonix_launch"
+
+# Kernels to install, one per model folder name: kernel/xImage-R3PII and so on.
+# Not under assets/, which is copied into the rootfs.
+KERNEL_DIR="$SCRIPT_DIR/kernel"
+
+# The models, one line each: the assets folder, the stock firmware to start
+# from, the image to write, and the device-name the player will read out of
+# system-info.json. The last one is not decoration -- it is checked against the
+# file the overlay actually landed, which is what stops an R1 image being built
+# with the R3 Pro II's name in it and offering that model's updates.
+MODELS=(
+	"R3PII|r3proii_original.upt|r3proii.upt|HiBy R3 Pro II"
+	"R1|r1_original.upt|r1.upt|HiBy R1"
+)
+
+WORK_DIR="$SCRIPT_DIR/temp"
+OTA_DIR="$WORK_DIR/ota_v0"
+SQUASH_DIR="$SCRIPT_DIR/squashfs-root"
+MERGED_SQUASHFS="$SCRIPT_DIR/rootfs_original.squashfs"
+
+# Paths inside the rootfs.
+STOCK_PLAYER="usr/bin/hiby_player"
+STOCK_LAUNCHER="usr/bin/hiby_player.sh"
+NEW_LAUNCHER="usr/bin/sonix_player.sh"
+INIT_SCRIPT="etc/init.d/S92_03_start_music_player"
+SYSTEM_INFO="usr/resource/sonix/components/system-info.json"
+
+# The stock interface's own resources. Nothing on the device reads them once
+# the player is replaced, and they are several megabytes of an image that has
+# to fit in flash.
+#
+# Note what is NOT in this list: usr/resource/sonix, which is where the assets
+# folder lands. The stock fonts and strings live one level above it and go;
+# ours stay.
+STOCK_UI_DIRS=(usr/resource/litegui usr/resource/layout usr/resource/str usr/resource/fonts)
+
+# The working folders always go, whether the run succeeded or not.
+cleanup() { rm -rf "$WORK_DIR" "$SQUASH_DIR" "$MERGED_SQUASHFS" 2>/dev/null || true; }
+trap cleanup EXIT
+
+say "${BLUE}###############################################${NC}"
+say "${BLUE}###   SONIX PLAYER -- FIRMWARE PACKER       ###${NC}"
+say "${BLUE}###############################################${NC}"
+say ""
+
+# ==========================================================================
+# Portability: md5, file size, build stamp
+# ==========================================================================
+if command -v md5sum >/dev/null 2>&1; then
+	get_md5() { md5sum "$1" | awk '{print $1}'; }
+else
+	get_md5() { md5 -q "$1"; }
+fi
+
+# SHA-256 the same way on both systems: sha256sum on Linux, shasum on macOS.
+# Every receipt below is checked through this one function, so none of them is
+# skipped just because the machine has the other tool.
+if command -v sha256sum >/dev/null 2>&1; then
+	get_sha256() { sha256sum "$1" | cut -d ' ' -f 1; }
+	check_sha256_list() { sha256sum -c "$1"; }
+elif command -v shasum >/dev/null 2>&1; then
+	get_sha256() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+	check_sha256_list() { shasum -a 256 -c "$1"; }
+else
+	die "neither sha256sum nor shasum is installed; the build inputs cannot be checked."
+fi
+
+# A build input against its receipt (<file>.sha256, the hash first on line 1).
+# A missing or malformed receipt is an error, not a skipped check.
+verify_receipt() {
+	local file="$1" receipt="$2" what="$3" expected actual
+	[ -f "$receipt" ] || die "$what has no SHA-256 receipt ($receipt)."
+	expected="$(awk 'NR == 1 {print $1}' "$receipt")"
+	printf '%s\n' "$expected" | grep -Eq '^[0-9a-f]{64}$' || die "Invalid $what receipt: $receipt"
+	actual="$(get_sha256 "$file")"
+	[ "$actual" = "$expected" ] || die "$what does not match its receipt ($receipt)."
+}
+
+if stat -c%s . >/dev/null 2>&1; then
+	get_size()  { stat -c%s "$1"; }
+	# When the file was last written, as DDMMYYYYHHMM. GNU date takes the file
+	# itself here; the BSD one takes seconds, which is why this is not one line
+	# for both.
+	get_stamp() { date -r "$1" +%d%m%Y%H%M; }
+else
+	get_size()  { stat -f%z "$1"; }
+	get_stamp() { stat -f%Sm -t %d%m%Y%H%M "$1"; }
+fi
+
+# sed -i is spelled differently on the two systems, so nothing here uses it:
+# the file is rewritten through a temporary and moved into place.
+sed_file() {
+	local expression="$1" file="$2"
+	sed -E "$expression" "$file" > "$file.packer.tmp"
+	mv "$file.packer.tmp" "$file"
+}
+
+# How many times a string appears in a file -- every occurrence, not the lines
+# that hold one. A single line can kill both hiby_player.sh and hiby_player,
+# and counting lines would report that as one.
+count_in() { tr -c '[:alnum:]_./' '\n' < "$2" | grep -c -- "$1" || true; }
+
+# Replaces every hiby_player with sonix_player, and proves it: the count before,
+# every resulting line printed, and a hard stop if anything survived.
+#
+# One substitution covers both spellings -- a reference to `hiby_player` becomes
+# `sonix_player`, and one to `hiby_player.sh` becomes `sonix_player.sh`, which
+# is the name the launcher has just been given.
+rename_player_in() {
+	local file="$1" label="$2"
+	local before
+	before="$(count_in "hiby_player" "$file")"
+
+	sed_file "s/hiby_player/sonix_player/g" "$file"
+
+	if grep -q "hiby_player" "$file"; then
+		die "$label still mentions hiby_player after the rewrite."
+	fi
+	say "    $label: $before occurrence(s) of hiby_player replaced"
+	grep -n "sonix_player" "$file" | sed 's/^/        /'
+}
+
+# Copies FS_data, the HBC3000's FPGA configuration, out of the stock
+# sa_sound_hbc3000.ko into a file: the array named by the module's symbol table,
+# in its own section. perl because macOS and Linux both have it.
+hbc3000_firmware() {
+	perl -e '
+		local $/;
+		open(my $f, "<:raw", $ARGV[0]) or die "$ARGV[0]: $!\n";
+		my $e = <$f>;
+		substr($e, 0, 6) eq "\x7fELF\x01\x01" or die "$ARGV[0]: not a 32-bit little-endian ELF\n";
+		my $shoff = unpack("V", substr($e, 0x20, 4));
+		my ($shentsize, $shnum) = unpack("vv", substr($e, 0x2e, 4));
+		my @sh = map { [unpack("V10", substr($e, $shoff + $_ * $shentsize, 40))] } 0 .. $shnum - 1;
+		for my $s (grep { $_->[1] == 2 } @sh) {
+			my $strtab = $sh[$s->[6]]->[4];
+			for (my $o = 0; $o < $s->[5]; $o += 16) {
+				my ($name, $value, $size, $info, $other, $shndx) =
+					unpack("VVVCCv", substr($e, $s->[4] + $o, 16));
+				next unless unpack("Z*", substr($e, $strtab + $name)) eq "FS_data";
+				open(my $out, ">:raw", $ARGV[1]) or die "$ARGV[1]: $!\n";
+				print $out substr($e, $sh[$shndx]->[4] + $value, $size);
+				exit 0;
+			}
+		}
+		die "$ARGV[0]: no FS_data\n";
+	' "$1" "$2"
+}
+
+# Writes an image into the OTA folder the way the updater reads it: 512 KiB
+# chunks named NAME.NNNN.<md5 of the previous chunk>, the first one named after
+# the md5 of the whole image, and ota_md5_NAME.<md5 of the whole image> listing
+# the md5 of every chunk in order. The image itself is consumed.
+write_chunks() {
+	local name="$1" image="$2"
+	local whole_sum current_sum md5_file count suffix chunk f
+
+	whole_sum="$(get_md5 "$image")"
+	split -b 524288 -a 4 "$image" "$OTA_DIR/temp_chunk_"
+	rm -f "$image"
+
+	md5_file="$OTA_DIR/ota_md5_$name.$whole_sum"
+	: > "$md5_file"
+
+	count=0
+	current_sum="$whole_sum"
+	for f in "$OTA_DIR/temp_chunk_"*; do
+		[ -e "$f" ] || continue
+		suffix="$(printf "%04d" $count)"
+		chunk="$OTA_DIR/$name.$suffix.$current_sum"
+		mv "$f" "$chunk"
+		current_sum="$(get_md5 "$chunk")"
+		echo "$current_sum" >> "$md5_file"
+		count=$((count + 1))
+	done
+	say "    $name: $count chunks"
+}
+
+# ==========================================================================
+# What has to be there before anything is touched
+# ==========================================================================
+step "Checking what is needed"
+
+# A string and not an array: bash 3.2, which is the one macOS ships, treats
+# ${#array[@]} on an empty array as an unbound variable under `set -u`.
+MISSING=""
+for tool in 7z unsquashfs mksquashfs split tar; do
+	command -v "$tool" >/dev/null 2>&1 || MISSING="$MISSING $tool"
+done
+# The ISO writer answers to more than one name depending on the system.
+ISO_TOOL=""
+for tool in mkisofs genisoimage xorrisofs; do
+	if command -v "$tool" >/dev/null 2>&1; then
+		ISO_TOOL="$tool"
+		break
+	fi
+done
+[ -n "$ISO_TOOL" ] || MISSING="$MISSING mkisofs"
+
+if [ -n "$MISSING" ]; then
+	die "missing:$MISSING
+  Debian/Ubuntu:  sudo apt install p7zip-full squashfs-tools genisoimage
+  macOS:          brew install p7zip squashfs cdrtools"
+fi
+
+[ -f "$PLAYER_BIN" ] || die "sonix_player is not next to this script."
+
+ASSETS_DIR="$SCRIPT_DIR/assets"
+[ -d "$ASSETS_DIR" ] || die "there is no assets folder next to this script."
+
+# Which models can be built at all. A stock firmware that is not here is not an
+# error -- it is a model this person does not own.
+BUILDABLE=""
+for entry in "${MODELS[@]}"; do
+	IFS='|' read -r m_dir m_src m_out m_name <<< "$entry"
+	if [ ! -d "$ASSETS_DIR/$m_dir" ]; then
+		warn "assets/$m_dir is missing: $m_name will be skipped."
+		continue
+	fi
+	if [ ! -f "$SCRIPT_DIR/$m_src" ]; then
+		warn "$m_src is not next to this script: $m_name will be skipped."
+		continue
+	fi
+	BUILDABLE="$BUILDABLE$entry
+"
+	say "    $m_name: $m_src -> $m_out"
+done
+
+[ -n "$BUILDABLE" ] || die "no stock firmware to start from. Put at least one of
+  r3proii_original.upt / r1_original.upt next to this script."
+
+BUILD_STAMP="$(get_stamp "$PLAYER_BIN")"
+TODAY="$(date +%d%m%Y)"
+say "    binary:  sonix_player, $(get_size "$PLAYER_BIN") bytes, built $BUILD_STAMP"
+if [ "${BUILD_STAMP:0:8}" != "$TODAY" ]; then
+	warn "sonix_player was not built today; build_version will still say when it was."
+fi
+
+# Which source the binary was built from: the Makefile compiles
+# "sonix-git:<git describe --dirty>" into it (src/system/device/sysinfo.c).  It
+# goes into system-info.json as sonix_git, so an image on a device says what
+# code it holds.  A -dirty build carries uncommitted changes nobody can rebuild
+# from history: allowed for test images, refused when RELEASE=1.
+SONIX_GIT="$(LC_ALL=C grep -a -o 'sonix-git:[A-Za-z0-9._+-]*' "$PLAYER_BIN" | head -1 | cut -d: -f2- || true)"
+if [ -z "$SONIX_GIT" ]; then
+	[ "${RELEASE:-0}" = 1 ] && die "sonix_player carries no sonix-git version; rebuild it from a git checkout."
+	warn "sonix_player carries no sonix-git version (built outside git, or before it was added)."
+	SONIX_GIT="unknown"
+else
+	say "    source:  $SONIX_GIT"
+	case "$SONIX_GIT" in
+		*-dirty)
+			[ "${RELEASE:-0}" = 1 ] && die "sonix_player was built from uncommitted changes ($SONIX_GIT).
+	  Commit them and rebuild, or pack without RELEASE=1 for a test image."
+			warn "sonix_player was built from uncommitted changes: fine for a test image, not for a release."
+			;;
+	esac
+fi
+
+# sonix_launch has to be a 32-bit little-endian MIPS executable: the launcher
+# execs it, and a busybox shell that cannot exec it exits without starting the
+# player. The first 20 bytes of the ELF header say so.
+if [ -f "$LAUNCH_BIN" ]; then
+	ELF_HEAD="$(od -An -tx1 -N20 "$LAUNCH_BIN" | tr -d ' \n')"
+	[ "${ELF_HEAD:0:12}" = "7f454c460101" ] && [ "${ELF_HEAD:32:8}" = "02000800" ] ||
+		die "sonix_launch is not a 32-bit little-endian MIPS executable.
+	  Build it with \`make target\` (or \`make sonix_launch\`) in sonix-player."
+	say "    launch:  sonix_launch, $(get_size "$LAUNCH_BIN") bytes"
+else
+	warn "sonix_launch is not next to this script: the launcher keeps its shell for the whole session."
+fi
+say ""
+
+# ==========================================================================
+# One image, start to finish
+# ==========================================================================
+# Called once per model. Everything it touches -- the work folder, the unpacked
+# rootfs -- is torn down by cleanup() before the next model starts, so the two
+# builds cannot see each other's files.
+build_one() {
+	local MODEL_DIR="$1" MODEL_NAME="$2"
+	local SOURCE_UPT="$SCRIPT_DIR/$3" OUTPUT_UPT="$SCRIPT_DIR/$4"
+
+	say "${YELLOW}###############################################${NC}"
+	say "${YELLOW}###   $MODEL_NAME${NC}"
+	say "${YELLOW}###############################################${NC}"
+	say ""
+
+	# ==========================================================================
+	# 1. Unpack the stock firmware
+	# ==========================================================================
+	step "[$MODEL_NAME] unpacking $(basename "$SOURCE_UPT")"
+
+	rm -rf "$WORK_DIR" "$SQUASH_DIR" "$MERGED_SQUASHFS"
+	mkdir -p "$WORK_DIR"
+
+	7z x "$SOURCE_UPT" -o"$WORK_DIR" -y > /dev/null
+
+	[ -d "$OTA_DIR" ] || die "there is no ota_v0 folder inside the .upt: not a firmware of this kind."
+
+	say "    Joining the rootfs chunks..."
+	( cd "$OTA_DIR" && cat rootfs.squashfs.* ) > "$MERGED_SQUASHFS"
+
+	say "    Extracting the filesystem..."
+	unsquashfs -f -d "$SQUASH_DIR" "$MERGED_SQUASHFS" > /dev/null
+	rm -f "$MERGED_SQUASHFS"
+
+	# The old chunks go now: what gets written back must not sit next to what it
+	# replaces, or the image ends up carrying both.
+	rm -f "$OTA_DIR/ota_md5_rootfs.squashfs."* "$OTA_DIR/rootfs."*
+
+	[ -f "$SQUASH_DIR/$STOCK_LAUNCHER" ] || die "the rootfs has no $STOCK_LAUNCHER: unexpected firmware."
+	[ -f "$SQUASH_DIR/$INIT_SCRIPT" ]    || die "the rootfs has no $INIT_SCRIPT: unexpected firmware."
+	say ""
+
+	# ==========================================================================
+	# 2. The binary
+	# ==========================================================================
+	step "[$MODEL_NAME] installing sonix_player"
+
+	chmod 777 "$PLAYER_BIN"
+
+	if [ -e "$SQUASH_DIR/$STOCK_PLAYER" ]; then
+		rm -f "$SQUASH_DIR/$STOCK_PLAYER"
+		say "    $STOCK_PLAYER removed"
+	else
+		warn "$STOCK_PLAYER was not there to begin with"
+	fi
+
+	cp -f "$PLAYER_BIN" "$SQUASH_DIR/usr/bin/sonix_player"
+	chmod 777 "$SQUASH_DIR/usr/bin/sonix_player"
+	say "    usr/bin/sonix_player installed (777)"
+	say ""
+
+	# ==========================================================================
+	# 3. The launcher script
+	# ==========================================================================
+	step "[$MODEL_NAME] renaming the launcher"
+
+	mv "$SQUASH_DIR/$STOCK_LAUNCHER" "$SQUASH_DIR/$NEW_LAUNCHER"
+	say "    $STOCK_LAUNCHER -> $NEW_LAUNCHER"
+	rename_player_in "$SQUASH_DIR/$NEW_LAUNCHER" "$NEW_LAUNCHER"
+	# The mode is set after the overlay, not here: the overlay may carry its own
+	# copy of this file and would bring its own mode with it. See step 6.
+	say ""
+
+	# ==========================================================================
+	# 4. The init script
+	# ==========================================================================
+	step "[$MODEL_NAME] updating $INIT_SCRIPT"
+
+	rename_player_in "$SQUASH_DIR/$INIT_SCRIPT" "$INIT_SCRIPT"
+	say ""
+
+	# ==========================================================================
+	# 4b. The HBC3000's configuration
+	# ==========================================================================
+	#
+	# The open sa_sound_hbc3000.ko loads the FPGA's configuration from
+	# lib/firmware/hbc3000.fw. The configuration is HiBy's and is not in the
+	# assets: it is taken here from the stock module, before the overlay puts
+	# the open one in its place.
+	if [ -f "$ASSETS_DIR/$MODEL_DIR/module_driver/sa_sound_hbc3000.ko" ]; then
+		step "[$MODEL_NAME] taking the HBC3000 configuration from the stock module"
+
+		command -v perl >/dev/null 2>&1 || die "perl is needed to read the stock sa_sound_hbc3000.ko."
+		STOCK_HBC="$SQUASH_DIR/module_driver/sa_sound_hbc3000.ko"
+		[ -f "$STOCK_HBC" ] || die "the stock firmware has no module_driver/sa_sound_hbc3000.ko.
+	  The open one would have no configuration to load: the outputs would stay silent."
+		mkdir -p "$SQUASH_DIR/lib/firmware"
+		hbc3000_firmware "$STOCK_HBC" "$SQUASH_DIR/lib/firmware/hbc3000.fw" ||
+			die "no configuration in the stock sa_sound_hbc3000.ko."
+		say "    lib/firmware/hbc3000.fw: $(wc -c < "$SQUASH_DIR/lib/firmware/hbc3000.fw" | tr -d ' ') bytes"
+		say ""
+	fi
+
+	# ==========================================================================
+	# 4c. Room for the system libraries in the assets
+	# ==========================================================================
+	#
+	# assets/MODEL/usr/lib holds libraries rebuilt from newer sources under
+	# their sonames (tools/system-libs in sonix-player). In the stock image a
+	# soname is usually a symlink to a versioned file, which the overlay would
+	# leave behind beside the new library: the symlink and that file go, and
+	# every other symlink to the file (libfoo.so) is pointed at the soname.
+	LIB_ASSETS="$(cd "$ASSETS_DIR/$MODEL_DIR" && find usr/lib -maxdepth 1 -type f -name 'lib*.so.*' 2>/dev/null | sort)"
+	if [ -n "$LIB_ASSETS" ]; then
+		step "[$MODEL_NAME] making room for the updated system libraries"
+
+		for rel in $LIB_ASSETS; do
+			soname="$(basename "$rel")"
+			dst="$SQUASH_DIR/$rel"
+			[ -L "$dst" ] || continue
+			target="$(readlink "$dst")"
+			rm -f "$dst"
+			case "$target" in
+			*/*) continue ;; # outside usr/lib: not this library's file
+			esac
+			if [ -f "$SQUASH_DIR/usr/lib/$target" ] && [ ! -L "$SQUASH_DIR/usr/lib/$target" ]; then
+				rm -f "$SQUASH_DIR/usr/lib/$target"
+				say "    usr/lib/$target removed: $soname replaces it"
+			fi
+			for link in "$SQUASH_DIR"/usr/lib/*; do
+				[ -L "$link" ] && [ "$(readlink "$link")" = "$target" ] || continue
+				ln -sfn "$soname" "$link"
+				say "    usr/lib/$(basename "$link") -> $soname"
+			done
+		done
+
+		# The assets' ntfs-3g has libntfs-3g linked in, and nothing else in
+		# the image uses the stock library.
+		NTFS_ASSET="$ASSETS_DIR/$MODEL_DIR/usr/bin/ntfs-3g"
+		if [ -f "$NTFS_ASSET" ] && ! LC_ALL=C grep -aq 'libntfs-3g\.so\.' "$NTFS_ASSET"; then
+			for f in "$SQUASH_DIR"/usr/lib/libntfs-3g.so*; do
+				[ -e "$f" ] || [ -L "$f" ] || continue
+				rm -f "$f"
+				say "    usr/lib/$(basename "$f") removed: the new ntfs-3g carries it"
+			done
+		fi
+		say ""
+	fi
+
+	# ==========================================================================
+	# 5. The overlay
+	# ==========================================================================
+	step "[$MODEL_NAME] copying the overlay onto the root of the rootfs"
+
+	# tar rather than cp: it merges into directories that already exist,
+	# overwrites the files that clash, carries the hidden ones, and behaves the
+	# same way on macOS and on Linux -- none of which is true of `cp -a` on both.
+	( cd "$ASSETS_DIR/$MODEL_DIR" && tar cf - . ) | ( cd "$SQUASH_DIR" && tar xf - )
+
+	# The R1 wizard never writes recovery during packaging or at boot. It invokes
+	# this separately built helper only after backup and explicit confirmation.
+	# The reviewed proprietary eraseblock is a private build input, never Git.
+	if [ "$MODEL_DIR" = R1 ]; then
+		# Never silently ship the original crashing A2DP daemon in a new image.
+		# Keep this private build output out of Git; BLUEZ_BUILD.md documents it.
+		R1_BLUETOOTHD="${R1_BLUETOOTHD:-$SCRIPT_DIR/bluetoothd-r1}"
+		R1_BLUETOOTHD_SHA256_FILE="${R1_BLUETOOTHD_SHA256_FILE:-$R1_BLUETOOTHD.sha256}"
+		[ -s "$R1_BLUETOOTHD" ] && [ -f "$R1_BLUETOOTHD_SHA256_FILE" ] || die "R1 requires the tested Bluetooth daemon and SHA-256 receipt; see BLUEZ_BUILD.md."
+		verify_receipt "$R1_BLUETOOTHD" "$R1_BLUETOOTHD_SHA256_FILE" "R1 Bluetooth daemon"
+		mkdir -p "$SQUASH_DIR/usr/libexec/bluetooth"
+		cp "$R1_BLUETOOTHD" "$SQUASH_DIR/usr/libexec/bluetooth/bluetoothd"
+		chmod 755 "$SQUASH_DIR/usr/libexec/bluetooth/bluetoothd"
+
+	# The LDAC decoder the stock image carries is handed a packet with no
+	# length, so a phone's LDAC stream runs it off the end and it takes the
+	# audio daemon down. The rebuilt library exports the bounded entry point
+	# (ldacDecode_type_len) that the player looks for before it offers LDAC.
+	# Like the Bluetooth daemon above, this is a reviewed build input, and an
+	# image builds without it -- it just ships a player that hides LDAC.
+	R1_LDACDEC="${R1_LDACDEC:-$SCRIPT_DIR/libldacdec-r1.so.1}"
+	R1_LDACDEC_SHA256_FILE="${R1_LDACDEC_SHA256_FILE:-$R1_LDACDEC.sha256}"
+	if [ -s "$R1_LDACDEC" ]; then
+		LC_ALL=C grep -q ldacDecode_type_len "$R1_LDACDEC" || die "R1 LDAC decoder is the stock one: it has no bounded entry point."
+		# Checked on every machine: this used to be skipped silently on one
+		# without sha256sum (macOS), or when the receipt was missing.
+		verify_receipt "$R1_LDACDEC" "$R1_LDACDEC_SHA256_FILE" "R1 LDAC decoder"
+		cp "$R1_LDACDEC" "$SQUASH_DIR/usr/lib/libldacdec.so.1"
+		chmod 755 "$SQUASH_DIR/usr/lib/libldacdec.so.1"
+		# The daemon links against the unversioned name.
+		[ -e "$SQUASH_DIR/usr/lib/libldacdec.so" ] || ln -s libldacdec.so.1 "$SQUASH_DIR/usr/lib/libldacdec.so"
+		say "    LDAC decoder: rebuilt library installed"
+	else
+		warn "no R1 LDAC decoder build input; images from this run will not offer LDAC"
+	fi
+
+	# A phone changes LDAC rate as the track changes and reconfigures the
+	# stream to do it; BlueZ rejects every incoming RECONFIGURE, ours and
+	# upstream alike, and the phone then tears the stream down before it has
+	# sent a single frame - the receiver sits waiting for audio. A receiver
+	# that advertises one rate is never asked. This build input is the audio
+	# daemon with the LDAC sink capability narrowed to 44.1 kHz; the sender
+	# half keeps all four rates, so LDAC to headphones is unchanged. The two
+	# capability bytes are checked below so a stock daemon cannot slip into
+	# an image unnoticed.
+	R1_BLUEALSA="${R1_BLUEALSA:-$SCRIPT_DIR/bluealsa-r1}"
+	R1_BLUEALSA_SHA256_FILE="${R1_BLUEALSA_SHA256_FILE:-$R1_BLUEALSA.sha256}"
+	if [ -s "$R1_BLUEALSA" ]; then
+		# The expected capability bytes belong to the daemon, not to the
+		# image: our build offers the four rates LDAC defines below 96 kHz,
+		# and so does the vendor daemon.  Override these when the build input
+		# is a different daemon; the defaults are our own build.
+		# R1_LDAC_CAPS_RX=any turns the check off, for a daemon whose
+		# capability tables are not laid out the way ours are (the vendor
+		# build names its endpoints differently, so the bytes cannot be
+		# located there) - it says so in the log instead of failing silently.
+		if [ "${R1_LDAC_CAPS_RX:-0x3c}" = "any" ]; then
+			warn "LDAC capability check skipped for $(basename "$R1_BLUEALSA"); read the phone's Set Configuration in bluetooth.log instead."
+		else
+			python3 "$SCRIPT_DIR/check_ldac_caps.py" "$R1_BLUEALSA" \
+				"${R1_LDAC_CAPS_RX:-0x3c}" "${R1_LDAC_CAPS_TX:-0x3c}" \
+				|| die "R1 audio daemon does not offer the LDAC capabilities this image expects."
+		fi
+		verify_receipt "$R1_BLUEALSA" "$R1_BLUEALSA_SHA256_FILE" "R1 audio daemon"
+		if [ "${R1_BLUEALSA_LOG:-0}" = "1" ]; then
+			# Test images only. The player starts the daemon with --syslog and this
+			# unit has no syslog service, so every daemon message is dropped. A
+			# thin wrapper keeps the same job but writes to the card, where a
+			# phone LDAC session can be read back over USB.
+			mkdir -p "$SQUASH_DIR/usr/lib/bluealsa-r1"
+			cp "$R1_BLUEALSA" "$SQUASH_DIR/usr/lib/bluealsa-r1/bluealsa"
+			chmod 755 "$SQUASH_DIR/usr/lib/bluealsa-r1/bluealsa"
+			cat > "$SQUASH_DIR/usr/bin/bluealsa" <<'R1SHIM'
+#!/bin/sh
+# R1 audio daemon log wrapper (test images only).
+#
+# The player starts the daemon with --syslog, and this unit has no syslog
+# service, so every daemon message is dropped. The player also asks the daemon
+# what it supports by running it with -h and reading that output - so the
+# wrapper must pass a question straight through and only capture the log of a
+# real run, on stderr, where the daemon writes its own messages.
+#
+# The real daemon keeps the file name 'bluealsa' on purpose: the player
+# stops it with 'killall bluealsa', and a renamed process would leave
+# the player unable to restart it - the A2DP sink profile never appears
+# and a phone is dropped the moment it connects.
+for R1_A in "$@"; do
+    case "$R1_A" in
+        -h|--help|-V|--version) exec /usr/lib/bluealsa-r1/bluealsa "$@" ;;
+    esac
+done
+
+R1_ARGS=""
+for R1_A in "$@"; do
+    [ "$R1_A" = "--syslog" ] && continue
+    R1_ARGS="$R1_ARGS $R1_A"
+done
+
+R1_LOG=/mnt/sd_0/.local/bluealsa.log
+[ -d /mnt/sd_0/.local ] || R1_LOG=/dev/null
+exec /usr/lib/bluealsa-r1/bluealsa $R1_ARGS 2>>"$R1_LOG"
+R1SHIM
+			chmod 755 "$SQUASH_DIR/usr/bin/bluealsa"
+			say "    Audio daemon: single-rate LDAC receiver installed, output logged to the card"
+		else
+			cp "$R1_BLUEALSA" "$SQUASH_DIR/usr/bin/bluealsa"
+			chmod 755 "$SQUASH_DIR/usr/bin/bluealsa"
+			say "    Audio daemon: single-rate LDAC receiver installed"
+		fi
+	else
+		warn "no R1 audio daemon build input; LDAC will stall in the phone's reconfigure loop"
+	fi
+
+		# This overlay's modules require the reviewed Sonix kernel, not a silent
+		# fallback to the stock image. A new kernel needs a fresh module audit.
+		[ -f "$KERNEL_DIR/xImage-R1" ] || die "R1 overlay requires its matching Sonix kernel."
+		R1_KERNEL_SHA="$(get_sha256 "$KERNEL_DIR/xImage-R1")"
+		case "$R1_KERNEL_SHA" in
+			9222276c59d7bc9ffb8594106475b986bf66066c4f8f4db99c6fb34cb4fc64f6) ;;
+			bc7885debffc78219c3603c973785a5e3452e37406db1f9e4e2608e02a854885)
+				[ -f "$KERNEL_DIR/r1-stock2-modules.sha256" ] || die "Missing R1 stock2 module manifest."
+				( cd "$SQUASH_DIR" && check_sha256_list "$KERNEL_DIR/r1-stock2-modules.sha256" ) || die "R1 stock2 module set mismatch."
+				# This kernel/DTB targets the BCM R1, not the AIC/R1 Pro boards.
+				for module in "$SQUASH_DIR"/module_driver/*.ko; do
+					name="$(basename "$module")"
+					if ! grep -Fq "module_driver/$name" "$KERNEL_DIR/r1-stock2-modules.sha256"; then
+						rm -f "$module"
+					fi
+				done
+				rm -rf "$SQUASH_DIR/lib/firmware/aic8800d40_sdio_fw"
+				# Sonix owns BlueZ/HCI directly. These unused legacy wrappers
+				# are replaced by its GUI; bluetoothctl and btmon remain.
+				for tool in bsa_server bt-adapter bt-device bt-agent bt-media bt-network bt-obex \
+					gatttool hcidump rctest l2test ciptool bccmd pcretest dbus-binding-tool; do
+					rm -f "$SQUASH_DIR/usr/bin/$tool"
+				done
+				;;
+			*) die "R1 kernel/module compatibility must be reviewed." ;;
+		 esac
+		# New loaders are retained, but require modules implementing their API.
+		if grep -q 'dcdc4_auto_x1600e_en_hn=' "$SQUASH_DIR/module_driver/axp2101.sh" &&
+		   ! grep -aq 'dcdc4_auto_x1600e_en_hn' "$SQUASH_DIR/module_driver/axp2101.ko"; then
+			die "R1 power loader/module mismatch."
+		fi
+		if grep -q 'shared_pwr_gpio=' "$SQUASH_DIR/module_driver/soc_msc.sh" &&
+		   ! grep -aq 'shared_pwr_gpio' "$SQUASH_DIR/module_driver/soc_msc.ko"; then
+			die "R1 SDIO loader/module mismatch."
+		fi
+		RECOVERY_HELPER="${R1_RECOVERY_HELPER:-$SCRIPT_DIR/sonix_recovery_r1}"
+		RECOVERY_BLOCK="${R1_RECOVERY_BLOCK:-$SCRIPT_DIR/r1-recovery-ro.bin}"
+		[ -f "$RECOVERY_HELPER" ] && [ -f "$RECOVERY_BLOCK" ] || die "R1 requires the recovery wizard helper and reviewed private eraseblock."
+		[ "$(wc -c < "$RECOVERY_BLOCK" | tr -d ' ')" = 131072 ] || die "Wrong recovery eraseblock size."
+		if command -v sha256sum >/dev/null 2>&1; then
+			RECOVERY_SHA="$(sha256sum "$RECOVERY_BLOCK" | cut -d ' ' -f 1)"
+		else
+			RECOVERY_SHA="$(shasum -a 256 "$RECOVERY_BLOCK" | cut -d ' ' -f 1)"
+		fi
+		[ "$RECOVERY_SHA" = b347d0c257c74b77081c3e82998651af1426cbdbf5ea91aebc040e2212ffd091 ] || die "Unreviewed recovery eraseblock."
+		cp "$RECOVERY_HELPER" "$SQUASH_DIR/usr/bin/sonix_recovery_r1"
+		chmod 755 "$SQUASH_DIR/usr/bin/sonix_recovery_r1"
+		cp "$RECOVERY_BLOCK" "$SQUASH_DIR/usr/resource/sonix/components/r1-recovery-ro.bin"
+	fi
+
+	MODEL_N="$(cd "$ASSETS_DIR/$MODEL_DIR" && find . -type f | wc -l | tr -d ' ')"
+	say "    $MODEL_DIR/: $MODEL_N files"
+
+	# The streaming keys go in sealed, as streaming-keys.bin. One left in the
+	# clear in the assets is not shipped: an image is unpacked by anyone who
+	# downloads it. See tools/seal_streamkeys.py in sonix-player.
+	PLAIN_KEYS="usr/resource/sonix/components/streaming-keys.ini"
+	if [ -f "$SQUASH_DIR/$PLAIN_KEYS" ]; then
+		rm -f "$SQUASH_DIR/$PLAIN_KEYS"
+		warn "$MODEL_DIR/$PLAIN_KEYS is in the clear and was left out; seal it with tools/seal_streamkeys.py"
+	fi
+	if [ ! -f "$SQUASH_DIR/usr/resource/sonix/components/streaming-keys.bin" ]; then
+		warn "no streaming-keys.bin in $MODEL_DIR: Tidal, Qobuz and podcasts will be off"
+	fi
+
+	# The stock Wi-Fi/Bluetooth driver goes once bcm_wlbt_power and brcmfmac
+	# have taken its place: only when the module list no longer loads it.
+	DRIVER_LIST="$SQUASH_DIR/module_driver/driver_default_init_script.sh"
+	if [ -f "$ASSETS_DIR/$MODEL_DIR/module_driver/bcm_wlbt_power.ko" ] &&
+		grep -q '^sh bcm_wlbt_power\.sh' "$DRIVER_LIST" 2>/dev/null &&
+		! grep -q 'cywdhd' "$DRIVER_LIST"; then
+		for rel in module_driver/cywdhd.ko module_driver/cywdhd.sh; do
+			if [ -f "$SQUASH_DIR/$rel" ]; then
+				rm -f "$SQUASH_DIR/$rel"
+				say "    $rel removed (bcm_wlbt_power and brcmfmac replace it)"
+			fi
+		done
+	fi
+
+	# What the other model's tree carries and this one does not. Nothing is
+	# copied across and nothing fails: whatever the stock firmware had at that
+	# path is left alone, which for a boot logo is this model's own at its own
+	# size. It is listed because the other reason for the difference is having
+	# added a file to one tree and forgotten the other.
+	for other in "${MODELS[@]}"; do
+		IFS='|' read -r o_dir o_src o_out o_name <<< "$other"
+		[ "$o_dir" != "$MODEL_DIR" ] || continue
+		[ -d "$ASSETS_DIR/$o_dir" ] || continue
+		while IFS= read -r rel; do
+			[ -n "$rel" ] || continue
+			say "    only in $o_dir/: ${rel#./} -- the stock firmware's own is kept here"
+		done < <(comm -23 \
+			<(cd "$ASSETS_DIR/$o_dir" && find . -type f | sort) \
+			<(cd "$ASSETS_DIR/$MODEL_DIR" && find . -type f | sort))
+	done
+	say ""
+
+	# ==========================================================================
+	# 5b. The modes that decide whether any of this runs
+	# ==========================================================================
+	#
+	# After the overlay, because the overlay wins: it may carry its own copy of
+	# the launcher, and tar brings the mode along with the file.
+	#
+	# This is not housekeeping. The init script is
+	#
+	#     PL01=/usr/bin/sonix_player.sh
+	#     [ -f $PL01 ] && ( $PL01 & ) || echo "file <$PL01> don't exist."
+	#
+	# and `-f` asks whether the file EXISTS, not whether it can be run. A
+	# launcher that arrives without its execute bit passes that test, fails to
+	# start, takes the `&&` branch so the `||` message is never printed, and
+	# leaves a device sitting on its boot logo with nothing in any log and no
+	# reboot to hint at it. An assets folder that has been through a zip is
+	# enough to cause it, which is why this is checked rather than assumed.
+	step "[$MODEL_NAME] making the boot path executable"
+
+	# Readable by everyone first, as the stock tree is. tar brings every mode
+	# along -- the directories' too, the top one included -- so an assets folder
+	# checked out under a strict umask (700 directories, 600 files) makes those
+	# parts of the image readable by root alone. Some of what reads them checks
+	# for "others" whoever it runs as: thttpd answers 403 "not world-readable"
+	# for the Wi-Fi transfer page in a directory like that. Only read, and
+	# execute where a directory or the owner already has it, is added; nothing
+	# is taken away. Not through symlinks: chmod follows them, and their
+	# targets are paths on the device, not in the image.
+	( cd "$ASSETS_DIR/$MODEL_DIR" && find . ! -type l -print0 ) | ( cd "$SQUASH_DIR" && xargs -0 chmod go+rX )
+	say "    everything the assets added is readable by all"
+
+	for rel in "$NEW_LAUNCHER" "$INIT_SCRIPT" usr/bin/bluealsa usr/bin/shairport_on.sh etc/init.d/S80_bt_init; do
+		if [ -f "$SQUASH_DIR/$rel" ]; then
+			chmod 755 "$SQUASH_DIR/$rel"
+			say "    $rel is 755"
+		fi
+	done
+
+	# Prune the obsolete generation after applying permissions to overlay files.
+	if [ -f "$SQUASH_DIR/usr/bin/bluealsad" ] && [ -f "$SQUASH_DIR/usr/bin/bluealsactl" ]; then
+		rm -f "$SQUASH_DIR/usr/bin/bluealsa" "$SQUASH_DIR/usr/bin/bluealsa-cli"
+		rm -f "$SQUASH_DIR/usr/bin/bluealsa-aplay" "$SQUASH_DIR/usr/bin/bluealsa-rfcomm"
+		if [ -f "$SQUASH_DIR/usr/share/dbus-1/system.d/org.bluealsa.conf" ]; then
+			rm -f "$SQUASH_DIR/usr/share/dbus-1/system.d/bluealsa.conf"
+		fi
+		say "    BlueALSA daemon and client use the new matched generation"
+	fi
+
+	# Anything else the overlay put in a directory of executables, the
+	# libraries, the kernel-module scripts and the init scripts with it.
+	for rel in $(cd "$ASSETS_DIR/$MODEL_DIR" && find usr/bin usr/lib module_driver etc/init.d -type f 2>/dev/null); do
+		[ -f "$SQUASH_DIR/$rel" ] || continue
+		chmod 755 "$SQUASH_DIR/$rel"
+	done
+
+	# The two that decide whether the player is ever started at all.
+	for rel in "$NEW_LAUNCHER" "$INIT_SCRIPT"; do
+		[ -x "$SQUASH_DIR/$rel" ] || die "$rel is not executable in the image.
+	  Nothing would start the player and the device would sit on its boot logo."
+	done
+	say ""
+
+	# ==========================================================================
+	# 5c. sonix_launch
+	# ==========================================================================
+	#
+	# The launcher execs sonix_launch just before the line that starts the
+	# player, so the shell is replaced by a process of a few kB that does what
+	# the rest of the script does: runs the player, then `sleep 1; reboot`. The
+	# original lines stay under it and still run on a rootfs without the binary.
+	if [ -f "$LAUNCH_BIN" ]; then
+		step "[$MODEL_NAME] starting the player through sonix_launch"
+
+		cp -f "$LAUNCH_BIN" "$SQUASH_DIR/usr/bin/sonix_launch"
+		chmod 755 "$SQUASH_DIR/usr/bin/sonix_launch"
+		say "    usr/bin/sonix_launch installed (755)"
+
+		LAUNCHER_FILE="$SQUASH_DIR/$NEW_LAUNCHER"
+		if grep -q "sonix_launch" "$LAUNCHER_FILE"; then
+			say "    $NEW_LAUNCHER already calls it"
+		else
+			PLAYER_LINES="$(grep -c '^/usr/bin/sonix_player$' "$LAUNCHER_FILE" || true)"
+			if [ "$PLAYER_LINES" = "1" ]; then
+				awk '$0 == "/usr/bin/sonix_player" { print "[ -x /usr/bin/sonix_launch ] && exec /usr/bin/sonix_launch /usr/bin/sonix_player" } { print }' \
+					"$LAUNCHER_FILE" > "$LAUNCHER_FILE.new"
+				mv -f "$LAUNCHER_FILE.new" "$LAUNCHER_FILE"
+				chmod 755 "$LAUNCHER_FILE"
+				grep -q "exec /usr/bin/sonix_launch" "$LAUNCHER_FILE" || die "$NEW_LAUNCHER was not rewritten."
+				say "    $NEW_LAUNCHER execs sonix_launch"
+			else
+				rm -f "$SQUASH_DIR/usr/bin/sonix_launch"
+				warn "$NEW_LAUNCHER has $PLAYER_LINES lines that are exactly /usr/bin/sonix_player, not one:
+	  left as it is, and sonix_launch not installed."
+			fi
+		fi
+		say ""
+	fi
+
+	# ==========================================================================
+	# 6. The stock interface's resources
+	# ==========================================================================
+	step "[$MODEL_NAME] removing the stock interface's folders"
+
+	for dir in "${STOCK_UI_DIRS[@]}"; do
+		if [ -e "$SQUASH_DIR/$dir" ]; then
+			rm -rf "$SQUASH_DIR/$dir"
+			[ -e "$SQUASH_DIR/$dir" ] && die "could not remove $dir."
+			say "    $dir removed"
+		else
+			say "    $dir was not there"
+		fi
+	done
+	say ""
+
+	# ==========================================================================
+	# 7. The build stamp
+	# ==========================================================================
+	step "[$MODEL_NAME] system-info.json"
+
+	JSON="$SQUASH_DIR/$SYSTEM_INFO"
+	[ -f "$JSON" ] || die "$SYSTEM_INFO is not in the rootfs.
+	  It should come from assets/$MODEL_DIR/$SYSTEM_INFO"
+
+	# The name in the file against the model being built. Everything the player
+	# decides by model -- the panel it opens the simulator at, the .upt it will
+	# accept, the converter and the serial it prints -- hangs off this one string,
+	# and an image carrying the other model's name would offer that model's update
+	# to a device that cannot survive it.
+	FOUND_NAME="$(tr -d '\r' < "$JSON" | tr ',' '\n' | grep -i '"device-name"' | head -1 | sed -E 's/.*"device-name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/')"
+	[ -n "$FOUND_NAME" ] || die "$SYSTEM_INFO has no device-name."
+	[ "$FOUND_NAME" = "$MODEL_NAME" ] || die "$SYSTEM_INFO says device-name \"$FOUND_NAME\",
+	  but this is the $MODEL_NAME image. Check assets/$MODEL_DIR/$SYSTEM_INFO."
+	say "    device-name = $FOUND_NAME"
+
+	# Whatever case the key was written in. The player reads it case-insensitively
+	# (find_nocase in src/system/device/sysinfo.c), so "Build_version" and
+	# "build_version" are equally correct in the file and this has to accept the
+	# same. The spelling is read out first and then used literally in the
+	# substitution, because sed's case-insensitive flag is a GNU extension and this
+	# has to run on macOS too.
+	KEY="$(grep -oE '"[Bb][Uu][Ii][Ll][Dd]_[Vv][Ee][Rr][Ss][Ii][Oo][Nn]"' "$JSON" | head -1 || true)"
+	[ -n "$KEY" ] || die "$SYSTEM_INFO has no build_version key, in any case."
+
+	sed_file "s/($KEY[[:space:]]*:[[:space:]]*\")[^\"]*(\")/\\1$BUILD_STAMP\\2/" "$JSON"
+
+	grep -q "\"$BUILD_STAMP\"" "$JSON" || die "$KEY was not rewritten."
+	say "    $KEY = $BUILD_STAMP"
+
+	# The source version on the line before it (see SONIX_GIT above): with
+	# build_version following, its comma is always right, wherever build_version
+	# sits in the file. Any earlier sonix_git line goes first, so repacking never
+	# leaves two. Written with awk, not sed, because the new line needs a newline
+	# in the replacement, which BSD sed cannot do.
+	grep -v '"sonix_git"' "$JSON" > "$JSON.packer.tmp" && mv "$JSON.packer.tmp" "$JSON"
+	awk -v k="$KEY" -v v="$SONIX_GIT" '
+		!done && index($0, k) { done = 1; print "    \"sonix_git\": \"" v "\"," }
+		{ print }' "$JSON" > "$JSON.packer.tmp" && mv "$JSON.packer.tmp" "$JSON"
+	grep -q "\"sonix_git\": \"$SONIX_GIT\"" "$JSON" || die "sonix_git was not written."
+	say "    sonix_git = $SONIX_GIT"
+	say ""
+
+	# ==========================================================================
+	# 8. Repack
+	# ==========================================================================
+	say "${YELLOW}###############################${NC}"
+	say "${YELLOW}###   NEW FILESYSTEM        ###${NC}"
+	say "${YELLOW}###############################${NC}"
+	say ""
+
+	step "[$MODEL_NAME] clearing macOS clutter"
+	find "$SQUASH_DIR" -name '.DS_Store' -type f -delete 2>/dev/null || true
+	find "$SQUASH_DIR" -name '._*' -type f -delete 2>/dev/null || true
+
+	# Nothing this script writes belongs in the image.
+	find "$SQUASH_DIR" -name '*.packer.tmp' -type f -delete 2>/dev/null || true
+
+	ROOTFS_NEW="$OTA_DIR/rootfs.squashfs"
+	KERNEL_NEW="$KERNEL_DIR/xImage-$MODEL_DIR"
+
+	step "[$MODEL_NAME] building the filesystem"
+	mksquashfs "$SQUASH_DIR" "$ROOTFS_NEW" -comp lzo -all-root > /dev/null
+
+	ORIGINAL_SUM="$(get_md5 "$ROOTFS_NEW")"
+	SIZE="$(get_size "$ROOTFS_NEW")"
+	if [ "$MODEL_DIR" = R1 ] && [ "$SIZE" -gt 46661632 ]; then
+		die "R1 rootfs is $SIZE bytes: exceeds its 45 MiB partition with four reserved eraseblocks."
+	fi
+	say "    rootfs.squashfs: $SIZE bytes, md5 $ORIGINAL_SUM"
+
+	step "[$MODEL_NAME] updating ota_update.in"
+	if [ -f "$KERNEL_NEW" ]; then
+		# A kernel of our own: it replaces the stock one, chunks and md5 chain
+		# alike. It may not be bigger than the stock one -- that is all the
+		# room the kernel partition is known to have.
+		STOCK_X_SIZE="$(grep -A 3 'img_name=xImage' "$OTA_DIR/ota_update.in" | grep 'img_size' | cut -d= -f2 | tr -d '\r ')"
+		X_SIZE="$(get_size "$KERNEL_NEW")"
+		X_MD5="$(get_md5 "$KERNEL_NEW")"
+		[ -n "$STOCK_X_SIZE" ] || die "cannot read the kernel entry from ota_update.in."
+		[ "$X_SIZE" -le "$STOCK_X_SIZE" ] ||
+			die "kernel/xImage-$MODEL_DIR is $X_SIZE bytes, the stock kernel $STOCK_X_SIZE: it may not fit."
+		say "    xImage: kernel/xImage-$MODEL_DIR, $X_SIZE bytes, md5 $X_MD5 (stock: $STOCK_X_SIZE bytes)"
+	else
+		# The stock kernel stays, so its two lines are carried over exactly as
+		# they were: recomputing them from a file this script never writes
+		# would be a way of getting them wrong.
+		X_SIZE="$(grep -A 3 'img_name=xImage' "$OTA_DIR/ota_update.in" | grep 'img_size' | cut -d= -f2 | tr -d '\r ')"
+		X_MD5="$(grep -A 3 'img_name=xImage' "$OTA_DIR/ota_update.in" | grep 'img_md5' | cut -d= -f2 | tr -d '\r ')"
+		[ -n "$X_SIZE" ] && [ -n "$X_MD5" ] || die "cannot read the kernel entry from ota_update.in."
+		say "    xImage: the stock kernel, unchanged"
+	fi
+
+	cat > "$OTA_DIR/ota_update.in" <<-EOF
+	ota_version=0
+
+	img_type=kernel
+	img_name=xImage
+	img_size=$X_SIZE
+	img_md5=$X_MD5
+
+	img_type=rootfs
+	img_name=rootfs.squashfs
+	img_size=$SIZE
+	img_md5=$ORIGINAL_SUM
+	EOF
+
+	# An updater from 2.0 on will not flash a package that does not name the
+	# device it is written for, and says so after it has already rebooted into
+	# the updater: the screen comes up and stops at "failed". The one before 2.0
+	# never looks at this file, so carrying it costs nothing and lets a package
+	# built on the 1.4 base install on a device that already moved to 2.0.
+	#
+	# The line is the stock 2.0 package's own, read out of it rather than
+	# invented. It sits next to this script and not in assets/, because assets
+	# goes into the filesystem and this belongs to the image; and it is per
+	# model, because what it names is a board variant. A model with no such file
+	# gets no file: a variant nobody has read from a stock package keeps the
+	# behaviour its own updater expects, rather than guessing.
+	COMPAT_SRC="$SCRIPT_DIR/ota_compatibility-$MODEL_DIR.in"
+	if [ -f "$COMPAT_SRC" ]; then
+		rm -f "$OTA_DIR/ota_compatibility.in" # the base may carry its own
+		cp "$COMPAT_SRC" "$OTA_DIR/ota_compatibility.in"
+		say "    ota_compatibility.in: $(tr -d '\r\n' < "$COMPAT_SRC")"
+	else
+		say "    ota_compatibility.in: none for $MODEL_NAME"
+	fi
+
+	step "[$MODEL_NAME] splitting into chunks and building the md5 chains"
+	write_chunks rootfs.squashfs "$ROOTFS_NEW"
+	if [ -f "$KERNEL_NEW" ]; then
+		rm -f "$OTA_DIR/ota_md5_xImage."* "$OTA_DIR/xImage."*
+		cp "$KERNEL_NEW" "$OTA_DIR/xImage"
+		write_chunks xImage "$OTA_DIR/xImage"
+	fi
+	say ""
+
+	# ==========================================================================
+	# 9. The image
+	# ==========================================================================
+	say "${YELLOW}###############################${NC}"
+	say "${YELLOW}###   FIRMWARE IMAGE        ###${NC}"
+	say "${YELLOW}###############################${NC}"
+	say ""
+
+	step "[$MODEL_NAME] writing $(basename "$OUTPUT_UPT")"
+	rm -f "$OUTPUT_UPT"
+	"$ISO_TOOL" -o "$OUTPUT_UPT" -J -r "$WORK_DIR" > /dev/null 2>&1
+
+	[ -f "$OUTPUT_UPT" ] || die "the image was not written."
+
+	cleanup
+
+	say "  $OUTPUT_UPT"
+	say "  $(get_size "$OUTPUT_UPT") bytes, build_version $BUILD_STAMP"
+	say ""
+}
+
+# ==========================================================================
+# Every model that can be built
+# ==========================================================================
+while IFS='|' read -r m_dir m_src m_out m_name; do
+	[ -n "$m_dir" ] || continue
+	build_one "$m_dir" "$m_name" "$m_src" "$m_out"
+done <<< "$BUILDABLE"
+
+say "${GREEN}#############################${NC}"
+say "${GREEN}###   DONE                ###${NC}"
+say "${GREEN}#############################${NC}"
+say ""
+say "${GREEN}  Ready to be copied to the SD card.${NC}"
+say ""

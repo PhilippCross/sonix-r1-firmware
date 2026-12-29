@@ -1,0 +1,23 @@
+--- a/src/a2dp-ldac.c
++++ b/src/a2dp-ldac.c
+@@ -530,11 +530,15 @@
+ 				LDAC_CHANNEL_MODE_STEREO,
+ 			/* NOTE: Used LDAC library does not support
+ 			 *       frequencies higher than 96 kHz. */
+-			.sampling_freq =
+-				LDAC_SAMPLING_FREQ_44100 |
+-				LDAC_SAMPLING_FREQ_48000 |
+-				LDAC_SAMPLING_FREQ_88200 |
+-				LDAC_SAMPLING_FREQ_96000,
++			/* Odna chastota. Shtek bluetuz na etom pleere otvechaet
++			 * Reject na lyuboy vhodyashchiy AVDTP RECONFIGURE (zaglushka
++			 * avdtp_reconf_cmd() v ego avdtp.c), a istochnik LDAC, u
++			 * kotoryego neskolko chastot, sprashivaet perekluchenie
++			 * cherez ~30 ms posle starta potoka; Reject zavershaet
++			 * kanal, i telefon visit na "zhdem audio". 44,1 podderzhivaet
++			 * lyuboy istochnik LDAC, a bitreyt (330/660/990 menyaetsya v
++			 * samom potoke, AVDTP ne trevogaetsya.) */
++			.sampling_freq = LDAC_SAMPLING_FREQ_44100,
+ 		},
+ 	},
+ 	.configuration_select = a2dp_ldac_configuration_select,

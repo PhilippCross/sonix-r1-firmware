@@ -1,0 +1,119 @@
+R1 LDAC sink: tell the three silent failures apart.
+
+The receiver logged nothing between AVDTP Start and the end of a session, so
+"the phone never sent", "audio arrived but was dropped because the player
+capture is not running" and "it decoded fine but the output stayed quiet"
+were indistinguishable - and with a phone that keeps the stream started for a
+minute without a single audible sample, that is the whole question. The
+counters below separate them: raw reads from the L2CAP media channel, reads
+thrown away for an inactive capture PCM, decoded frames and samples, and the
+peer CID of the socket being read so a wrong transport can be recognised.
+Info is the daemon default, so a release build shows them without
+--enable-debug.
+
+--- a/src/a2dp-ldac.c
++++ b/src/a2dp-ldac.c
+@@ -22,6 +22,10 @@
+ 
+ #include <ldacBT.h>
+ #include <ldacBT_abr.h>
++#include <bluetooth/bluetooth.h>
++#include <bluetooth/hci.h>
++#include <bluetooth/l2cap.h>
++#include <time.h>
+ 
+ #include "a2dp.h"
+ #include "ba-transport.h"
+@@ -328,6 +332,39 @@
+ 	rtp_state_init(&rtp, samplerate, samplerate);
+ 
+ 	debug_transport_pcm_thread_loop(t_pcm, "START");
++	/* R1 LDAC receive trace.  Until now the receiver wrote nothing between
++	 * AVDTP Start and the end of the session, so three very different faults
++	 * looked the same in bluetooth.log: the phone never sending, the audio
++	 * arriving but thrown away because the player's capture PCM is not
++	 * running, and decoding working while nothing reaches the output. The
++	 * counters below separate them.  The peer CID is printed as well, to see
++	 * whether this thread reads the media channel the phone actually opened.
++	 * Info is the daemon's default priority, so a release build shows them. */
++	size_t r1_reads = 0, r1_rbytes = 0, r1_frames = 0, r1_samples = 0;
++	size_t r1_drops = 0, r1_dbytes = 0;
++	struct timespec r1_last;
++	clock_gettime(CLOCK_MONOTONIC, &r1_last);
++	{
++		struct sockaddr_l2 r1_peer = { 0 }, r1_own = { 0 };
++		socklen_t r1_plen = sizeof(r1_peer), r1_olen = sizeof(r1_own);
++		struct l2cap_options r1_lco = { 0 };
++		socklen_t r1_llen = sizeof(r1_lco);
++		if (getpeername(t_pcm->fd_bt, (struct sockaddr *)&r1_peer, &r1_plen) == -1) {
++			info("LDAC RX: opened %u Hz, %u ch, mtu read %zu, fd %d, no peer: %s",
++					samplerate, channels, t->mtu_read, t_pcm->fd_bt, strerror(errno));
++		} else {
++			if (getsockname(t_pcm->fd_bt, (struct sockaddr *)&r1_own, &r1_olen) == -1)
++				r1_own.l2_cid = 0;
++			if (getsockopt(t_pcm->fd_bt, SOL_L2CAP, L2CAP_OPTIONS, &r1_lco, &r1_llen) == -1)
++				r1_lco.omtu = r1_lco.imtu = 0;
++			info("LDAC RX: opened %u Hz, %u ch, mtu read %zu, fd %d, peer "
++					"%02X:%02X:%02X:%02X:%02X:%02X cid %u, our cid %u, l2cap mtu %u/%u",
++					samplerate, channels, t->mtu_read, t_pcm->fd_bt,
++					r1_peer.l2_bdaddr.b[5], r1_peer.l2_bdaddr.b[4], r1_peer.l2_bdaddr.b[3],
++					r1_peer.l2_bdaddr.b[2], r1_peer.l2_bdaddr.b[1], r1_peer.l2_bdaddr.b[0],
++					r1_peer.l2_cid, r1_own.l2_cid, r1_lco.omtu, r1_lco.imtu);
++		}
++	}
+ 	for (ba_transport_pcm_state_set_running(t_pcm);;) {
+ 
+ 		ssize_t len;
+@@ -339,6 +376,11 @@
+ 		}
+ 
+ 		const rtp_header_t *rtp_header = bt.data;
++		/* R1: syrye chteniya iz L2CAP, do vseh filtrov i dekodera. */
++		r1_reads += 1;
++		r1_rbytes += (size_t)len;
++		if (r1_reads == 1)
++			info("LDAC RX: first data from the phone: %zd bytes", len);
+ 		const rtp_media_header_t *rtp_media_header;
+ 		if ((rtp_media_header = rtp_a2dp_get_payload(rtp_header)) == NULL)
+ 			continue;
+@@ -348,6 +390,11 @@
+ 
+ 		if (!ba_transport_pcm_is_active(t_pcm)) {
+ 			rtp.synced = false;
++			/* R1: zdes' pribyvshie kadry idut v nichto, esli zahvat ne v rabote. */
++			r1_drops += 1;
++			r1_dbytes += (size_t)len;
++			if (r1_drops == 1)
++				info("LDAC RX: dropped %zd bytes, the capture PCM is not active", len);
+ 			continue;
+ 		}
+ 
+@@ -376,12 +423,28 @@
+ 
+ 			/* update local state with decoded PCM frames */
+ 			rtp_state_update(&rtp, samples / channels);
++			/* R1: chto dekodirovalos' i s kakoy chastotoy. */
++			r1_frames += 1;
++			r1_samples += (size_t)samples;
++			struct timespec r1_now;
++			clock_gettime(CLOCK_MONOTONIC, &r1_now);
++			const long r1_dt = (r1_now.tv_sec - r1_last.tv_sec) * 1000
++				+ (r1_now.tv_nsec - r1_last.tv_nsec) / 1000000;
++			if (r1_dt > 2000 || (r1_frames % 250) == 0) {
++				info("LDAC RX: %zu reads %zu bytes, %zu decoded %zu samples,"
++						" %zu inactive drops, %ld ms since last report",
++						r1_reads, r1_rbytes, r1_frames, r1_samples, r1_drops, r1_dt);
++				r1_last = r1_now;
++			}
+ 
+ 		}
+ 
+ 	}
+ 
+ fail:
++	info("LDAC RX: loop ended - %zu reads %zu bytes, %zu decoded %zu samples,"
++			" %zu inactive drops %zu bytes", r1_reads, r1_rbytes, r1_frames,
++			r1_samples, r1_drops, r1_dbytes);
+ 	debug_transport_pcm_thread_loop(t_pcm, "EXIT");
+ fail_ffb:
+ 	pthread_cleanup_pop(1);

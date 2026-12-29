@@ -1,0 +1,34 @@
+# Tests that fail today, found when `make test` first ran them all together
+# (2026-12-15).  Until then each test was built and run by hand from the
+# comment at its top, and these had stopped matching the code without anyone
+# noticing.  They are reported by `make test` but do not fail it; a test that
+# starts passing is reported as FIXED and should be taken off this list.
+#
+# Format: test name, a space, the reason.
+#
+# --- The test cuts a piece out of a source file, and that piece has moved on
+#     (renamed fields/functions): the test needs updating, not the player.
+audio_bt_route_test stale: the extracted route functions no longer compile in the test's frame
+bluetooth_queue_test stale: the extracted bluetooth.c code no longer compiles in the test's frame
+keyboard_theme_contract_test stale: keyboard_t has no t9_space_label/layout any more
+radio_mini_refresh_test stale: the extracted poll block uses a 'state' the test does not declare
+search_scope_navigation_test stale: main_menu_available() is extracted but unused (-Werror)
+storage_remount_boundary_test stale: storage_card_revoke_locked() is not declared in the extract
+ui_state_reconciliation_test stale: drawn_place_revision was renamed in main_menu.c
+wifi_current_card_test stale: the extract calls sx_set_text(), which the test does not provide
+mini_player_policy_test stale: mini_player_async_cover_test.c has an unused layout_studio_now (-Werror)
+storage_card_token_test stale: its generated test.c no longer compiles against storage.c
+stream_metadata_jobs_test stale: the pattern it looks for in the source is gone (IndexError)
+streamrowart_test stale: the link against build_host objects fails
+# --- The test's own source list is missing files the code now needs.
+spotify_transport_test link: needs lang.c for tr()
+storage_handoff_test link: system.c now calls podcastdl_cancel()
+stream_metadata_state_test link: needs library_database_epoch()
+streaming_availability_test link: needs playbackplace_description()
+# --- The test needs something on the machine that is not there by default.
+zvuk_spoken_probe_test env: needs /tmp/zvuk_spoken_probe_host built first (tools/zvuk_spoken_probe.c)
+zvuk_spoken_test env: needs the ffmpeg command-line tool
+# --- Real assertion failures: not yet known whether the test or the code is wrong.
+bookresume_checkpoint_test investigate: assertion `plays == 2 && menus == before` fails
+playback_format_test investigate: np_output_differs
+dependency_cache_test investigate: expects the LTO final optimisation level to be an explicit -O2

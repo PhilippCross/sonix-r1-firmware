@@ -1,0 +1,27 @@
+Rename the static media_player pause() helper.
+
+profiles/audio/media.c defines "static bool pause(void *)" while unistd.h
+declares "int pause(void)", so a current MIPS toolchain refuses to build the
+daemon ("conflicting types for pause"). The helper is file-local and only
+referenced from the media_player1_callbacks table, so renaming it is enough.
+
+--- a/profiles/audio/media.c	2026-11-30 21:59:53.934200700 +0300
++++ b/profiles/audio/media.c	2026-11-30 21:59:53.966973100 +0300
+@@ -1265,7 +1265,7 @@
+ 	return media_player_send(mp, "Stop");
+ }
+ 
+-static bool pause(void *user_data)
++static bool player_pause(void *user_data)
+ {
+ 	struct media_player *mp = user_data;
+ 
+@@ -1315,7 +1315,7 @@
+ 	.set_volume = set_volume,
+ 	.play = play,
+ 	.stop = stop,
+-	.pause = pause,
++	.pause = player_pause,
+ 	.next = next,
+ 	.previous = previous,
+ };

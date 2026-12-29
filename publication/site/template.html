@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Rekkod-mod base Sonix — самостоятельная прошивка для HiBy R1: Графит 2, палитры, Яндекс Музыка, Звук, офлайн-аудиокниги и полный каталог отличий от Sonix.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#11151a">
+<title>Rekkod-mod base Sonix — прошивка для HiBy R1</title>
+<link rel="stylesheet" href="site.css">
+<script defer src="assets/palette-colors.js"></script><script defer src="site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+<header class="site-header"><a class="brand" href="#main"><b>Rekkod-mod</b> base Sonix</a><nav aria-label="Содержание"><a href="#whats-new">Новое</a><a href="#differences">Возможности</a><a href="#appearance">Оформление</a><a href="#screens">Скриншоты</a><a href="#gestures">Жесты</a><a href="#setup">Сервисы</a><a href="#install">Установка</a><a href="#engineering">Техническое</a></nav></header><main id="main" class="document wrap">
+<section id="overview" class="hero">
+<div class="hero-copy"><p class="eyebrow">HiBy R1 / Rekkod-mod base Sonix</p><h1>Ваша музыка.<br><em>Ваш ритм.</em></h1><p class="hero-lead">Любимые альбомы, стриминг и книги в дорогу. Всё в маленьком плеере — с большим вниманием к деталям.</p><div class="hero-actions"><a class="button primary" href="#install">Выбрать сборку <span aria-hidden="true">↗</span></a><a class="text-link" href="#differences">Возможности ↓</a></div><div class="version-note"><span class="status-dot" aria-hidden="true"></span><span><b>{{RELEASE}}</b> · {{STATE}}<small>Код и подготовленная сборка · {{REVIEWED}}</small></span></div></div>
+<figure class="hero-visual"><div class="hero-device player-device"><img src="assets/r1-player.png" width="480" height="800" alt="Полный плеер Графит 2 на реальном HiBy R1" fetchpriority="high"><span>Музыка на первом плане</span></div><div class="hero-device home-device"><img src="assets/r1-home.png" width="480" height="800" alt="Настраиваемая главная HiBy R1"><span>Главная под вас</span></div><figcaption>Реальные кадры R1 из архива проверок. Даты и контекст — в галерее.</figcaption></figure>
+</section>
+<section class="listening-strip" aria-label="Сценарии прослушивания">
+<a href="#setup"><span class="strip-index">01 / МУЗЫКА</span><h2>Своя. И из сервисов.</h2><p>Карта, Яндекс Музыка, Звук и домашняя медиатека — с общими привычками управления.</p><span class="strip-arrow" aria-hidden="true">↗</span></a>
+<a href="#feature-offline-book"><span class="strip-index">02 / КНИГИ</span><h2>В дорогу без сети.</h2><p>Скачайте книгу целиком. Вернитесь к своей главе одним нажатием, даже после музыки.</p><span class="strip-arrow" aria-hidden="true">↗</span></a>
+<a href="#appearance"><span class="strip-index">03 / ХАРАКТЕР</span><h2>Настройте под себя.</h2><p>Свои ярлыки, палитра, акцент и профиль наушников. Знакомые действия всегда рядом.</p><span class="strip-arrow" aria-hidden="true">↗</span></a>
+</section>
+<section id="whats-new" class="release-editorial"><div><p class="eyebrow">В фокусе / 1.4.2</p><h2>Меньше помех.<br>Больше музыки.</h2><a class="text-link" href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod/blob/main/PERFORMANCE_B1_RESULT_2026-10-27.md">Что проверено в сборке ↗</a></div><div class="release-points"><article><span>01</span><div><h3>Меньше ожиданий в интерфейсе</h3><p>Ограничена фоновая работа интерфейса. Обложки переиспользуются при движении, частые сохранения объединяются.</p></div></article><article><span>02</span><div><h3>Надёжнее сохраняется прогресс</h3><p>Исправлены сохранение истории при закрытии базы и позиции очереди после её открытия. Сбой выхода не должен отправлять трек в начало.</p></div></article><article><span>03</span><div><h3>Понятно, что и как играет</h3><p>Источник в истории, актуальная очередь, статусы глав и фактическое качество Bluetooth — на своих местах.</p></div></article></div></section>
+<section id="differences" class="catalog-section"><div class="section-heading">
+<p class="eyebrow">В деталях</p><h2>Что умеет rekkod-mod</h2>
+<p>{{COUNT}} доработок и адаптаций относительно Sonix 1.3.0. Найдите то, что важно вам.</p>
+</div>
+<div class="catalog-toolbar">
+<label class="search-field" for="feature-search">Найти функцию<input id="feature-search" type="search" placeholder="Книги, LDAC, карта, обложки…" autocomplete="off"></label><div class="catalog-filters">
+<label for="category-filter">Раздел<select id="category-filter"><option value="all">Все разделы</option>{{CATEGORIES}}</select></label><label for="origin-filter">Происхождение<select id="origin-filter"><option value="all">Все изменения</option>
+<option value="mod">Доработки мода</option>
+<option value="adapted">Адаптация Sonix</option></select></label><label for="status-filter">Состояние<select id="status-filter"><option value="all">Весь каталог</option>
+<option value="available">Реализовано</option>
+<option value="preparing">Дорабатывается</option></select></label>
+</div>
+<div class="catalog-actions">
+<output id="feature-count" aria-live="polite">{{COUNT}} пунктов</output><button id="expand-features" type="button">Развернуть найденные</button><button id="reset-filters" type="button">Сбросить</button>
+</div>
+</div>
+<p class="catalog-note">«Реализовано» и «Дорабатывается» — состояние кода {{RELEASE}}, а не отметка о публикации отдельного релиза.</p>
+<div id="feature-list">{{FEATURES}}</div>
+<div id="empty-results" class="empty" hidden>
+<h3>Ничего не нашлось</h3>
+<p>Попробуйте другое слово или уберите часть фильтров.</p>
+<button type="button" id="empty-reset">Показать весь каталог</button>
+</div>
+<noscript><p>Поиск и фильтры требуют JavaScript. Все пункты выше можно раскрывать и читать без него.</p></noscript>
+<details class="inherited"><summary>Что сохраняется из основного Sonix</summary><p>Локальная библиотека, FLAC/MP3/AAC/ALAC/Opus и другие поддерживаемые форматы, CUE, gapless, очередь и плейлисты, аудиокниги со скоростью 0,5–2×, PEQ/MSEB, ReplayGain, crossfeed, Bluetooth и USB, Tidal/Qobuz, радио, EPUB и Game Boy. Функции основы Sonix, сохранённые в прошивке.</p>
+<p>Доступность отдельных сервисов, аппаратных выходов и игровых функций зависит от образа и модели. <a href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod/blob/main/FEATURES.md">Полный технический справочник ↗</a></p></details></section>
+<section id="appearance" class="doc-section"><details class="section-panel"><summary><h2>Оформление</h2>
+<span class="section-meta">9 палитр · светлая и тёмная темы</span><span class="disclosure" aria-hidden="true">+</span></summary><div class="section-content">
+<div class="appearance-layout">
+<form id="palette-form" class="palette-controls">
+<label for="palette">Палитра<select id="palette" name="palette"><option value="graphite">Графит 2</option>
+<option value="mono">Строгий монохром</option>
+<option value="vivid">Яркий контраст</option>
+<option value="lcd">Ретро LCD</option>
+<option value="terminal">Терминал Ч/Б</option>
+<option value="terminalColor">Цветной терминал</option>
+<option value="cyber">Найт-Сити</option>
+<option value="cyber2077">2077</option>
+<option value="netrunner">Нетраннер</option></select></label><fieldset class="theme-choice">
+<legend>Тема</legend>
+<label><input type="radio" name="theme" value="dark" checked><span>Тёмная</span></label><label><input type="radio" name="theme" value="light"><span>Светлая</span></label>
+</fieldset>
+<div class="control-pair">
+<label for="accent">Акцент<select id="accent" name="primary"><option value="palette">Из палитры</option>
+<option value="cover">Из обложки</option>
+<option value="blue">Синий</option>
+<option value="orange">Оранжевый</option>
+<option value="green">Зелёный</option>
+<option value="pink">Розовый</option>
+<option value="gray">Серый</option></select></label><label for="cover-tone">Оттенок обложки<select id="cover-tone" name="cover"><option value="teal">Бирюзовый</option>
+<option value="amber">Янтарный</option>
+<option value="rose">Малиновый</option></select></label>
+</div>
+<label for="lamp" id="lamp-label" hidden>Подсветка LCD<select id="lamp" name="backlight"><option value="olive">Оливковая</option>
+<option value="amber">Янтарная</option>
+<option value="ice">Ледяная</option>
+<option value="white">Белая</option>
+<option value="pink">Розовая</option></select></label><label class="check"><input type="checkbox" name="tint">Окраска поверхностей от обложки</label><label class="check"><input type="checkbox" name="monoCovers">Монохромные обложки</label><label class="check"><input type="checkbox" name="forceColorPlaceholders">Принудительно цветные заглушки</label><p class="control-note">Меняется только образец на сайте. Настройки вашего плеера не затрагиваются.</p>
+</form>
+<div class="palette-stage">
+<div class="color-specimen" id="color-specimen">
+<div class="specimen-top">
+<span>ЦВЕТОВОЙ ОБРАЗЕЦ</span><span id="specimen-theme">Тёмная тема</span>
+</div>
+<h3 id="specimen-name">Графит 2</h3>
+<p class="specimen-sub">База, поверхности, акцент и контент</p>
+<div class="specimen-row">
+<span class="art-placeholder" data-placeholder="0" aria-hidden="true">01</span><span><b>Ваша музыка</b><small>Треки, альбомы, любимое</small></span><span class="sample-duration">3:42</span>
+</div>
+<div class="specimen-row">
+<span class="art-placeholder" data-placeholder="1" aria-hidden="true">02</span><span><b>Книга в дорогу</b><small>Продолжить с сохранённого места</small></span><span class="sample-duration">12:08</span>
+</div>
+<div class="specimen-surface">
+<span>Поверхность настроек</span><span class="sample-check" aria-hidden="true">✓</span>
+</div>
+<div class="specimen-mini">
+<span><b>Цвет акцента</b><small>Отдельно от фона и темы</small></span><span class="sample-play" aria-hidden="true">Ⅱ</span>
+</div>
+</div>
+<p class="specimen-caption">Иллюстрация цветовых ролей, а не снимок прошивки. Точные цвета зависят от обложки, дисплея и алгоритмов R1.</p>
+<div id="palette-swatches" class="swatches" aria-label="Базовые цвета выбранного образца"></div>
+</div>
+</div>
+<div class="abstraction-key">
+<div>
+<b>01 · Палитра</b><p>Базовые цвета и правила их расчёта.</p>
+</div>
+<div>
+<b>02 · Тема</b><p>Светлая или тёмная ветка палитры.</p>
+</div>
+<div>
+<b>03 · Акцент</b><p>Цвет действий: свой или из обложки.</p>
+</div>
+<div>
+<b>04 · Окраска</b><p>Оттенок обложки на базовых поверхностях.</p>
+</div>
+</div>
+<noscript><p>Для интерактивного образца нужен JavaScript. Описания палитр, снимки и каталог ниже доступны без него.</p></noscript>
+</div></details></section><section id="screens" class="doc-section"><details class="section-panel"><summary><h2>Скриншоты</h2>
+<span class="section-meta">12 кадров реального R1</span><span class="disclosure" aria-hidden="true">+</span></summary><div class="section-content">
+<p class="section-note">10 кадров из прогонов кандидата 22.10.2026 и 2 архивных. Нажмите для увеличения; дата подписана под каждым снимком.</p>
+<div class="screen-gallery">{{GALLERY}}</div>
+<p class="source-note"><a href="assets/sources.json">Происхождение и контрольные суммы снимков</a></p>
+</div></details></section><section id="gestures" class="doc-section"><details class="section-panel"><summary><h2>Жесты</h2>
+<span class="section-meta">Памятка и видео</span><span class="disclosure" aria-hidden="true">+</span></summary><div class="section-content"><div class="gesture-layout">
+<div>
+<label class="field-label" for="gesture-context">Где вы находитесь<select id="gesture-context"><option value="list">Список треков</option>
+<option value="albums">Список альбомов</option>
+<option value="mini">Мини-плеер</option>
+<option value="player">Полный плеер</option>
+<option value="book">Аудиокнига</option>
+<option value="queue">Очередь</option>
+<option value="navigation">Навигация и главная</option></select></label><div id="gesture-cards" aria-live="polite"></div>
+<p class="gesture-note">Направление — движение пальца. Свайп от самого левого края — «Назад»; свайп внутри строки — действие со строкой. В компактном мини-плеере привычные жесты сохраняются.</p>
+<noscript><p>По строке трека: вправо — следующим, влево — избранное. В мини-плеере: влево — следующий, вправо — предыдущий, вверх — открыть полный плеер. В полном плеере: вниз — назад, вверх от нижней области — на главную.</p></noscript>
+</div>
+<figure class="gesture-video"><video controls playsinline preload="none" poster="assets/video-poster.png" aria-label="Скринкаст жестов и интерфейса с реального HiBy R1"><source src="assets/gestures-r1.mp4" type="video/mp4"><a href="assets/gestures-r1.mp4">Открыть видео MP4</a></source></video><figcaption><b>Около 35 секунд с настоящего R1</b><span>Главная, удержание плитки, редактор, возврат, шторка и плеер. Архивная запись 18.10.2026; актуальные действия описаны слева. Свайп «следующим» показан как предпросмотр.</span></figcaption></figure>
+</div></div></details></section><section id="setup" class="doc-section"><details class="section-panel"><summary><h2>Подключение сервисов</h2>
+<span class="section-meta">Яндекс Музыка · Звук · Subsonic</span><span class="disclosure" aria-hidden="true">+</span></summary><div class="section-content">
+<div class="setup-list">
+<details open><summary><span class="service-number">01</span><span>Яндекс Музыка<small>Вход с телефона по коду или QR</small></span><span class="disclosure" aria-hidden="true">+</span></summary><div class="instruction">
+<ol>
+<li>Подключите R1 к Wi-Fi. Откройте <b>«Стриминг → + → Яндекс Музыка»</b>.</li>
+<li>Откройте сервис. Отсканируйте QR или перейдите по адресу, показанному на плеере.</li>
+<li>Войдите в свой аккаунт Яндекса и подтвердите код. Пароль на плеере вводить не нужно.</li>
+</ol>
+<p>Качество выбирается на странице сервиса. Сохранение — из меню трека, альбома или полного плеера. Для книги откройте раздел аудиокниг и скачивание целиком.</p>
+<p class="subtle">Высокое качество не означает, что любой трек придёт в FLAC: вариант определяет сервис и аккаунт.</p>
+</div></details><details><summary><span class="service-number">02</span><span>Звук<small>Импорт токена вашего аккаунта с карты</small></span><span class="disclosure" aria-hidden="true">+</span></summary><div class="instruction">
+<ol>
+<li>На компьютере войдите в свой аккаунт на <a href="https://zvuk.com">zvuk.com</a>.</li>
+<li>В том же браузере откройте <a href="https://zvuk.com/api/tiny/profile">zvuk.com/api/tiny/profile</a>. Найдите поле <code>token</code> и скопируйте только его значение. Если открылась проверка браузера, сначала завершите её на сайте.</li>
+<li>Создайте в корне microSD файл <code>zvuk_token.txt</code> в UTF-8. Вставьте токен одной строкой: без кавычек и без <code>token=</code>. Проверьте, что Windows не добавила второе расширение <code>.txt</code>.</li>
+<li>Безопасно извлеките USB-накопитель, верните карту плееру, включите Wi-Fi. Добавьте Звук через <b>«Стриминг → +»</b> и откройте его страницу.</li>
+</ol>
+<p>После успешного входа файл удаляется, сессия хранится во внутренней памяти. Окончание <code>.bad</code> означает отклонённые или некорректные данные. При временной сетевой ошибке файл остаётся для повторной попытки.</p>
+<p class="subtle">Не отправляйте токен в комментарии или поддержку. Наличие файла само по себе не подтверждает успешный вход. Способ импорта может зависеть от изменений API сервиса.</p>
+<button class="copy-button" type="button" data-copy="zvuk_token.txt">Скопировать имя файла</button>
+</div></details><details><summary><span class="service-number">03</span><span>Subsonic / Navidrome<small>Ваша домашняя музыкальная библиотека</small></span><span class="disclosure" aria-hidden="true">+</span></summary><div class="instruction">
+<ol>
+<li>Добавьте Subsonic через <b>«Стриминг → +»</b>.</li>
+<li>Укажите адрес своего сервера, логин и пароль.</li>
+<li>Либо создайте в корне карты <code>subsonic.txt</code>: адрес, логин и пароль на трёх отдельных строках, в этом порядке.</li>
+</ol>
+<div class="code-example">
+<span>Пример с вымышленными данными</span><pre><code>https://music.example.org
+my_login
+my_password</code></pre>
+<button type="button" data-copy="https://music.example.org
+my_login
+my_password">Скопировать шаблон</button>
+</div>
+<p>После успешного импорта файл удаляется; <code>.bad</code> означает отклонённые данные. Без сети файл остаётся. В обычном token-режиме хранится токен с солью; старый парольный режим зависит от сервера. Доступ к домашнему серверу вне дома настраивается отдельно.</p>
+</div></details>
+</div>
+<output id="copy-status" class="copy-status" aria-live="polite"></output>
+</div></details></section><section id="install" class="doc-section"><details class="section-panel"><summary><h2>Установка и обновление</h2>
+<span class="section-meta">Образы и recovery</span><span class="disclosure" aria-hidden="true">+</span></summary><div class="section-content">
+<div class="install-layout">
+<ol class="install-steps">
+<li>
+<span>01</span><div>
+<h3>Выберите свой образ</h3>
+<p>Для HiBy R1 — <code>r1.upt</code>. Совместимость аппаратного варианта смотрите в описании сборки. Проверки мода сосредоточены на R1.</p>
+</div>
+</li>
+<li>
+<span>02</span><div>
+<h3>Подготовьте карту</h3>
+<p>Сохраните важные данные. Положите файл в корень microSD и безопасно извлеките накопитель на компьютере.</p>
+</div>
+</li>
+<li>
+<span>03</span><div>
+<h3>Обновите с карты</h3>
+<p>На плеере: <b>«Настройки → Система → Обновление → С карты SD»</b>. Обеспечьте достаточный заряд и не прерывайте питание.</p>
+</div>
+</li>
+</ol>
+<aside class="release-box"><h3>Сборки</h3>
+<p>Подготовленная сборка — {{RELEASE}}. Опубликованные образы и условия установки — в GitHub Releases.</p>
+<a class="button primary" href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod/releases">Открыть GitHub Releases ↗</a><p class="small">После улучшений чтения тегов повторный скан обновит данные уже добавленных файлов.</p></aside>
+</div>
+<details class="recovery"><summary>Нужно ли менять recovery?</summary><p><b>Нет, это добровольно.</b> Обычное совместимое обновление не требует заранее исправленного recovery и не переписывает его автоматически.</p>
+<p>Мастер исправляет известное поведение поддерживаемого старого recovery R1: чтение карты переводится в режим только для чтения. Это устраняет конкретный механизм некорректного отключения, а не ремонтирует уже повреждённую FAT.</p>
+<p>Старый recovery не означает привязки к моду. Формат и проверки совместимых .upt не меняются; неизвестные образы мастер не исправляет. Перед отдельной правкой нужны резервные копии, внешнее питание, заряд от 50% и место на карте.</p>
+<a href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod/blob/main/RECOVERY_R1.md">Условия, копии и подробная инструкция ↗</a></details>
+</div></details></section><section id="engineering" class="doc-section"><details class="section-panel"><summary><h2>Технические сведения</h2>
+<span class="section-meta">Оптимизация, проверки и ограничения</span><span class="disclosure" aria-hidden="true">+</span></summary><div class="section-content">
+<div class="engineering-layout">
+<div>
+<h3>Оптимизация</h3>
+<ul class="plain-list">
+<li>
+<b>LTO и O3.</b> Совместная оптимизация программы; O3 для горячих участков, O2 для остальных до финального LTO. Без fast-math.</li>
+<li>
+<b>PGO с реального R1.</b> Профиль обычного использования, без обучающих счётчиков в конечной программе. Совместимость профиля проверяется при сборке; после существенных изменений выполняется новое обучение.</li>
+<li>
+<b>Меньше фоновой работы.</b> Ленивые страницы, ограниченные кеши, обновления только изменившихся данных, меньше записи во время настройки.</li>
+<li>
+<b>Проверяемое сохранение.</b> Карта, загрузки, плейлисты и конфигурация учитывают ошибки и смену носителя.</li>
+</ul>
+</div>
+<figure class="measurement"><p class="eyebrow">Проверка сборки / 27.10.2026</p><h3>Оптимизация<br>на реальном плеере.</h3><dl class="measure-facts"><div><dt>31 мин</dt><dd>обучения на R1</dd></div><div><dt>13</dt><dd>записанных сценариев</dd></div><div><dt>LTO + PGO</dt><dd>без обучающих счётчиков в образе</dd></div></dl><figcaption>Финальная программа отдельно проверена на R1: музыка через LDAC, переходы, книга, мини-плеер, пауза и погашенный экран. Это не измерение длительной автономности.</figcaption><a href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod/blob/main/PERFORMANCE_B1_RESULT_2026-10-27.md">Результаты и границы проверки ↗</a></figure>
+</div>
+<details class="technical-details"><summary>Техническая база, ограничения и материалы для разработчиков</summary><div class="technical-grid">
+<div>
+<h3>Совместимость важнее новой цифры</h3>
+<p>База R1 BCM — HiBy OS 2.0 с согласованным ядром и модулями. Обновлены SQLite, приватный OpenSSL, ALSA и BlueALSA; ABI устройства и необходимые старые библиотеки сохраняются.</p>
+<p>Новый PCM-драйвер с затуханием из Sonix не перенесён из-за обращения с DoP. Исправление щелчков этого драйвера здесь не заявляется.</p>
+</div>
+<div>
+<h3>Чего пока не обещаем</h3>
+<p>Spotify не включён в образ из-за лимита раздела. MQA не добавлен. Прогресс книг не синхронизируется с аккаунтом сервиса; текстовые книги Яндекс Книг — отдельная задача. На книгу при скачивании — до 300 глав; весь архив подкаста одним действием не скачивается.</p>
+<p>Причина редкого перезапуска и все варианты заиканий Bluetooth не объявлены устранёнными. Испытания длительной автономности и аналогового качества не заменяются короткими программными тестами.</p>
+</div>
+</div>
+<div class="developer-links">
+<a href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod/blob/main/DEVELOPMENT.md">Сборка и разработка ↗</a><a href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod/blob/main/RESEARCH.md">Исследования и замеры ↗</a><a href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod/blob/main/R1_HELPER.md">Помощник для проверки R1 ↗</a><a href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod/blob/main/AUDIO_PRESETS.md">Пресеты и проверки DSP ↗</a><a href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod/blob/main/RELEASING.md">Публикация и OTA ↗</a>
+</div></details>
+</div></details></section></main>
+<footer class="site-footer wrap"><p>Основа: <a href="https://github.com/Jepl4r/sonix-player">Sonix Player — Jepl4r</a>. Проект: <a href="https://github.com/Rekkod-Tree/sonix-player-rekkod-mod">Rekkod-mod base Sonix</a>.</p>
+<p><a href="https://4pda.to/forum/index.php?showtopic=1114722">Обсуждение на 4pda</a> · Сверка: {{REVIEWED}}</p></footer><dialog id="image-dialog" aria-labelledby="image-dialog-title"><div class="dialog-toolbar">
+<h2 id="image-dialog-title">Экран R1</h2>
+<button type="button" id="close-image" autofocus>Закрыть ×</button>
+</div>
+<img id="large-image" src="assets/r1-home.png" width="480" height="800" alt=""><p id="image-date">Реальный HiBy R1 · дата и контекст указаны у снимка</p></dialog>
+</body>
+</html>

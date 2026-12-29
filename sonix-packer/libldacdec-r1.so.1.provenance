@@ -1,0 +1,13 @@
+libldacdec.so.1 - LDAC decoder, rebuilt with a bounds-checked entry point.
+
+Taken out of the CompasOS R1 firmware image (compas-player 1.6.3,
+/usr/lib/libldacdec.so.1, 24232 bytes), which is where the "LDAC works on this
+platform" claim comes from: their player offers LDAC only when the installed
+decoder exports ldacDecode_type_len, and says in bluetooth_control.c that the
+stock library segfaults on LDAC received from a phone.
+
+Why it works here: same SONAME (libldacdec.so.1), same MIPS32, and NEEDED
+libc.so.6 / libm.so.6 / libpthread.so.0 - glibc, like this rootfs. The library
+the stock image carries is 42488 bytes and has no ldacDecode_type_len.
+
+Nothing else in the CompasOS image was taken.
