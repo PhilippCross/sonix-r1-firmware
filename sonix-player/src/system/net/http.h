@@ -267,6 +267,10 @@ void http_forget_outcome(void);
 // are not affected.
 void http_set_thread_timeout_cap(int secs);
 
+// *flag becomes 1 when a server's 200 comes to a request of this thread: it is
+// there and is sending, however slowly. NULL: nobody is told.
+void http_set_thread_answering(int *flag);
+
 // Optional response-body ceiling for this thread's API requests (0 disables).
 // Useful for concurrent small previews. Does not affect streaming downloads.
 void http_set_thread_body_cap(size_t bytes);

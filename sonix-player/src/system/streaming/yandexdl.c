@@ -26,6 +26,7 @@
 #include "src/system/library/mp4flac.h"
 #include "src/system/net/http.h"
 #include "src/system/streaming/podcastdl.h"
+#include "src/system/streaming/streamsave.h"
 #include "src/system/streaming/yandexcache.h"
 #include "src/system/streaming/yandexsaved.h"
 
@@ -44,7 +45,15 @@ typedef struct {
 	bool book;
 	char book_folder[AUDIOBOOKDB_FOLDER_MAX];
 	yandex_track_t track;
+	bool loose;			// a track by itself: straight into the service's folder
+	yandexlist_t *list; // a whole list, the entry's own copy; `track.title` its name
+	int at;				// how far into it
+	int bad;			// tracks in a row that did not come
 } entry_t;
+
+// A list is given up after this many tracks in a row that would not come: the
+// network has gone, or the card.
+#define LIST_BAD_MAX 5
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t ready = PTHREAD_COND_INITIALIZER;
@@ -57,6 +66,7 @@ static unsigned card_epoch; // only a card/root change, unlike user cancellation
 static unsigned generation; // raised by every cancel: work from before it stops
 static yandexdl_status_t status;
 static void (*listener)(yandexdl_event_t, int, const char *);
+static char list_name[YANDEX_TITLE_MAX]; // the list being worked on, "" when none
 
 void yandexdl_set_listener(void (*cb)(yandexdl_event_t event, int count, const char *text)) { listener = cb; }
 
@@ -69,6 +79,16 @@ static void tell(yandexdl_event_t event, int count, const char *text) {
 // ---------------------------------------------------------------------------
 // where the files go
 // ---------------------------------------------------------------------------
+
+// How many tracks are still to come, under the lock. An album not yet asked for its
+// tracks counts as one.
+static int waiting(void) {
+	int count = 0;
+	for (int i = 0; i < queue_len; i++) {
+		count += queue[i].list ? yandexlist_count(queue[i].list) - queue[i].at : 1;
+	}
+	return count;
+}
 
 // The card is there and may be written: not pulled, not handed to a computer.
 static bool card_usable(void) { return root[0] && storage_card_attached() && !usb_storage_active() && storage_sd_writable(); }
@@ -129,6 +149,8 @@ typedef struct {
 	char album_artist[YANDEX_NAME_MAX];
 	char genre[48];
 	int track, tracks, disc, discs, year;
+	const char *picture; // the cover, for a file with no cover.jpg beside it; NULL for none
+	size_t picture_len;
 } tags_t;
 
 enum { SINK_FLAC, SINK_MP3, SINK_MP4 };
@@ -240,15 +262,22 @@ static bool flac_header_out(sink_t *k) {
 	c.data[count_at + 2] = (uint8_t)(fields >> 16);
 	c.data[count_at + 3] = (uint8_t)(fields >> 24);
 
+	uint8_t *picture = NULL;
+	size_t picture_len = 0;
+	if (t->picture && !streamsave_has_picture(k->keep, k->keep_len)) {
+		streamsave_flac_picture(t->picture, t->picture_len, &picture, &picture_len);
+	}
+
 	static const size_t PADDING = 1024;
 	uint8_t comment_head[4] = {4, (uint8_t)(c.len >> 16), (uint8_t)(c.len >> 8), (uint8_t)c.len};
 	uint8_t padding_head[4] = {0x80 | 1, (uint8_t)(PADDING >> 16), (uint8_t)(PADDING >> 8), (uint8_t)PADDING};
 	uint8_t zeros[256] = {0};
-	bool ok = fwrite("fLaC", 1, 4, k->out) == 4 && fwrite(k->keep, 1, k->keep_len, k->out) == k->keep_len && fwrite(comment_head, 1, 4, k->out) == 4 && fwrite(c.data, 1, c.len, k->out) == c.len && fwrite(padding_head, 1, 4, k->out) == 4;
+	bool ok = fwrite("fLaC", 1, 4, k->out) == 4 && fwrite(k->keep, 1, k->keep_len, k->out) == k->keep_len && fwrite(comment_head, 1, 4, k->out) == 4 && fwrite(c.data, 1, c.len, k->out) == c.len && fwrite(picture ? picture : zeros, 1, picture_len, k->out) == picture_len && fwrite(padding_head, 1, 4, k->out) == 4;
 	for (size_t done = 0; ok && done < PADDING; done += sizeof(zeros)) {
 		ok = fwrite(zeros, 1, sizeof(zeros), k->out) == sizeof(zeros);
 	}
 	free(c.data);
+	free(picture);
 	free(k->keep);
 	k->keep = NULL;
 	k->keep_len = k->keep_cap = 0;
@@ -288,6 +317,12 @@ static bool id3_out(sink_t *k) {
 		id3_frame(&f, "TDRC", num);
 	}
 	id3_frame(&f, "TCON", t->genre);
+	uint8_t *picture = NULL;
+	size_t picture_len = 0;
+	if (t->picture && streamsave_id3_picture(t->picture, t->picture_len, &picture, &picture_len)) {
+		buf_add(&f, picture, picture_len);
+		free(picture);
+	}
 	if (f.failed) {
 		free(f.data);
 		return false;
@@ -400,6 +435,9 @@ static void mp4_udta(buf_t *b, const tags_t *t) {
 	}
 	ilst_text(&ilst, BOX(0xA9, 'g', 'e', 'n'), t->genre);
 	ilst_text(&ilst, BOX(0xA9, 't', 'o', 'o'), "Sonix Player");
+	if (t->picture) {
+		ilst_item(&ilst, BOX('c', 'o', 'v', 'r'), streamsave_is_png(t->picture, t->picture_len) ? 14 : 13, t->picture, t->picture_len);
+	}
 	if (ilst.failed) {
 		b->failed = true;
 		free(ilst.data);
@@ -906,6 +944,31 @@ static bool copy_file(const char *src, FILE *out, unsigned asked) {
 	return ok;
 }
 
+// The cover last put into a file: the tracks of an artist come one after another.
+#define PICTURE_LIMIT (1024 * 1024)
+static char picture_url[YANDEX_URL_MAX];
+static char *picture;
+static size_t picture_len;
+
+static void picture_forget(void) {
+	free(picture);
+	picture = NULL;
+	picture_len = 0;
+	picture_url[0] = '\0';
+}
+
+static void picture_fetch(const char *url) {
+	if (!url[0] || strcmp(url, picture_url) == 0) {
+		return;
+	}
+	picture_forget();
+	if (http_get(url, &picture, &picture_len, PICTURE_LIMIT, 20) && picture_len > 0 && picture_len < PICTURE_LIMIT) {
+		snprintf(picture_url, sizeof(picture_url), "%s", url);
+	} else {
+		picture_forget();
+	}
+}
+
 static bool exists(const char *path) {
 	struct stat st;
 	return stat(path, &st) == 0 && st.st_size > 0;
@@ -991,10 +1054,56 @@ static bool book_source(const yandex_track_t *t, book_source_t *source) {
 	return true;
 }
 
-static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const char *card_root, const char *book_folder, int book_order, const book_source_t *prepared, char *saved_out, size_t saved_size, char *why, size_t why_size) {
+static const char *const EXTS[] = {"flac", "mp3", "m4a"};
+#define EXT_COUNT (sizeof(EXTS) / sizeof(EXTS[0]))
+
+// A track of a list, or by itself: `folder`/<Artist - Title>, the name without its
+// extension into `base`. `path` is the file when it is there already.
+//
+// Two tracks may well be called the same (a single and the album's version): the
+// second has its id in the name.
+static bool loose_name(const yandex_track_t *t, const char *folder, char *base, size_t base_size, char *path, size_t path_size) {
+	streamsave_name(t->artist, t->title, t->id, base, base_size);
+	for (int again = 0;; again++) {
+		char other[YANDEX_ID_MAX] = "";
+		path[0] = '\0';
+		for (size_t i = 0; i < EXT_COUNT && !path[0]; i++) {
+			snprintf(path, path_size, "%.1024s/%.220s.%s", folder, base, EXTS[i]);
+			if (!exists(path)) {
+				path[0] = '\0';
+			}
+		}
+		if (again || !path[0] || !yandexsaved_track_for_path(path, other, sizeof(other), NULL, 0) || strcmp(other, t->id) == 0) {
+			return path[0] != '\0';
+		}
+		size_t len = strlen(base);
+		snprintf(base + len, base_size - len, " (%.40s)", t->id);
+	}
+}
+
+// `loose_folder`: NULL for a track of an album (its own folders), else the folder it
+// goes into by itself (streamsave.h).
+static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const char *card_root, const char *loose_folder, const char *book_folder, int book_order, const book_source_t *prepared, char *saved_out, size_t saved_size, char *why, size_t why_size) {
 	why[0] = '\0';
 	if (!save_allowed(asked, why, why_size)) {
 		return false;
+	}
+	char loose_base[220] = "", local[1300] = "";
+	if (loose_folder && t->content_type != YANDEX_CONTENT_EPISODE) {
+		if (loose_name(t, loose_folder, loose_base, sizeof(loose_base), local, sizeof(local))) {
+			printf("yandexdl: %s is already there\n", local);
+			if (!yandexsaved_has(t->id)) { // the index was lost, or what it named was deleted
+				yandexsaved_add(t, t->artist, 0, 0, local);
+			}
+			if (saved_out) {
+				snprintf(saved_out, saved_size, "%s", local);
+			}
+			return true;
+		}
+	}
+	// Saved before, by itself, with its album or with a list: copied, not fetched.
+	if (!book_folder && t->content_type != YANDEX_CONTENT_EPISODE) {
+		yandexsaved_local(t->id, local, sizeof(local));
 	}
 	if (!book_folder && t->album_id[0] && (!meta_ok || strcmp(meta.id, t->album_id) != 0)) {
 		meta_ok = yandex_album_meta(t->album_id, &meta);
@@ -1037,7 +1146,7 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 	if (book_folder && have_meta && meta.track_count == 1)
 		snprintf(tags.title, sizeof(tags.title), "%s", meta.title);
 
-	// <music>/Yandex Music/<album artist>/<album (year)>/<NN - title>
+	// <music>/yandex/<album artist>/<album (year)>/<NN - title>
 	char music[600], artist_dir[160], album_dir[200], album_name[220], base[220], title[200];
 	music_root(card_root, music, sizeof(music));
 	podcastdl_safe_name(tags.album_artist, "Unknown Artist", artist_dir, sizeof(artist_dir));
@@ -1056,7 +1165,9 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		snprintf(base, sizeof(base), "%s", title);
 	}
 	char folder[1024];
-	snprintf(folder, sizeof(folder), "%s/%s/%s/%s", music, LIBRARY_FOLDER, artist_dir, album_dir);
+	char service[700];
+	streamsave_folder(music, LIBRARY_FOLDER, service, sizeof(service));
+	snprintf(folder, sizeof(folder), "%.640s/%s/%s", service, artist_dir, album_dir);
 	if (book_folder) {
 		snprintf(folder, sizeof(folder), "%s", book_folder);
 		snprintf(base, sizeof(base), "%04d-%s", book_order, t->id);
@@ -1064,9 +1175,16 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		snprintf(why, why_size, "%s", tr("download_failed"));
 		return false;
 	}
+	bool loose = loose_folder && !podcast;
+	if (loose) {
+		snprintf(folder, sizeof(folder), "%s", loose_folder);
+		snprintf(base, sizeof(base), "%s", loose_base);
+		if (!base[0]) { // an episode after all? named like the rest
+			streamsave_name(t->artist, t->title, t->id, base, sizeof(base));
+		}
+	}
 
-	static const char *const EXTS[] = {"flac", "mp3", "m4a"};
-	for (size_t i = 0; i < sizeof(EXTS) / sizeof(EXTS[0]); i++) {
+	for (size_t i = 0; !loose && i < EXT_COUNT; i++) {
 		char existing[1300];
 		snprintf(existing, sizeof(existing), "%.1024s/%.220s.%s", folder, base, EXTS[i]);
 		if (exists(existing)) {
@@ -1096,6 +1214,14 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 			return true;
 		}
 	}
+	if (!loose && !podcast && !book_folder && local[0]) {
+		// With its album already, in the folder of the versions before 1.5.6.
+		char tail[380];
+		snprintf(tail, sizeof(tail), "/%s/%s/", artist_dir, album_dir);
+		if (strstr(local, tail)) {
+			return true;
+		}
+	}
 	if (!save_allowed(asked, why, why_size)) {
 		return false;
 	}
@@ -1104,12 +1230,25 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		return false;
 	}
 
-	// The source: the cache's copy when it is good enough, else the service.
-	char cached[512] = "";
+	if (loose) {
+		picture_fetch(have_meta && meta.cover[0] ? meta.cover : t->cover);
+		tags.picture = picture;
+		tags.picture_len = picture_len;
+	}
+
+	// The source: the copy saved elsewhere, the cache's when it is good enough, else
+	// the service.
+	char cached[1300] = "";
 	const char *ext = NULL;
 	yandex_file_t file;
 	memset(&file, 0, sizeof(file));
-	if (!prepared && yandexcache_find(t->id, cached, sizeof(cached))) {
+	bool copy = !podcast && !book_folder && local[0];
+	if (copy) {
+		snprintf(cached, sizeof(cached), "%s", local);
+		const char *dot = strrchr(cached, '.');
+		ext = dot ? dot + 1 : "";
+	}
+	if (!prepared && !copy && yandexcache_find(t->id, cached, sizeof(cached))) {
 		const char *dot = strrchr(cached, '.');
 		ext = dot ? dot + 1 : "";
 		if (yandex_get_quality() == YANDEX_QUALITY_LOSSLESS && strcmp(ext, "flac") != 0) {
@@ -1164,7 +1303,14 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		return false;
 	}
 	bool tagged = false;
-	FILE *sink = sink_open(out, ext, &tags, &tagged);
+	// An .m4a saved before has its tags inside already, or beside it.
+	bool as_is = copy && strcmp(ext, "m4a") == 0;
+	if (as_is) {
+		char beside[1350];
+		snprintf(beside, sizeof(beside), "%.1300s.tags", cached);
+		tagged = !exists(beside);
+	}
+	FILE *sink = as_is ? NULL : sink_open(out, ext, &tags, &tagged);
 	FILE *target = sink ? sink : out;
 	uint64_t samples = 0;
 	bool ok;
@@ -1217,7 +1363,7 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		// takes them when they are empty.
 		char parent[1024];
 		snprintf(parent, sizeof(parent), "%s", folder);
-		for (int up = 0; up < (book_folder ? 0 : 3); up++) {
+		for (int up = 0; up < (book_folder ? 0 : loose ? 2 : 3); up++) {
 			if (rmdir(parent) != 0) {
 				break;
 			}
@@ -1236,7 +1382,7 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		fprintf(stderr, "yandexdl: %s could not be tagged inside, the tags go beside it\n", path);
 		write_sidecar(path, &tags);
 	}
-	if (!book_folder)
+	if (!book_folder && !loose)
 		fetch_cover(folder, have_meta && meta.cover[0] ? meta.cover : t->cover);
 	if (!save_allowed(asked, why, why_size)) {
 		return false;
@@ -1249,7 +1395,13 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		if (saved_out)
 			snprintf(saved_out, saved_size, "%s.%s", base, ext);
 	} else if (!podcast) {
-		remember(t, &tags, have_meta ? meta.track_count : 0, path);
+		// The index knows one file of a track: the first, or the one in its album.
+		if (!copy || !loose) {
+			remember(t, &tags, have_meta ? meta.track_count : 0, path);
+		}
+		if (saved_out && loose) {
+			snprintf(saved_out, saved_size, "%s", path);
+		}
 	} else if (saved_out) {
 		size_t length = strlen(path);
 		if (length >= saved_size)
@@ -1260,25 +1412,91 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 	return true;
 }
 
-static bool save_track_pinned(const yandex_track_t *t, unsigned asked, const char *card_root, char *why, size_t why_size) { return save_track_pinned_to(t, asked, card_root, NULL, 0, NULL, NULL, 0, why, why_size); }
+// <music>/yandex, or the folder of a list in it.
+static void loose_folder(const char *card_root, const char *title, char *out, size_t size) {
+	char music[600], service[700], name[200];
+	music_root(card_root, music, sizeof(music));
+	streamsave_folder(music, LIBRARY_FOLDER, service, sizeof(service));
+	if (title) {
+		streamsave_list_name(title, name, sizeof(name));
+		snprintf(out, size, "%s/%s", service, name);
+	} else {
+		snprintf(out, size, "%s", service);
+	}
+}
 
 // ---------------------------------------------------------------------------
 // the worker
 // ---------------------------------------------------------------------------
 
-static bool save_track_with_path(const yandex_track_t *t, unsigned asked, char *why, size_t why_size, char *saved, size_t saved_size) {
+static bool save_track(const yandex_track_t *t, bool loose, unsigned asked, char *why, size_t why_size, char *saved, size_t saved_size) {
 	char card_root[sizeof(root)];
 	int pin = storage_pin_card(card_root, sizeof(card_root));
 	if (pin < 0) {
 		snprintf(why, why_size, "%s", tr("download_no_card"));
 		return false;
 	}
-	bool ok = saved ? save_track_pinned_to(t, asked, card_root, NULL, 0, NULL, saved, saved_size, why, why_size) : save_track_pinned(t, asked, card_root, why, why_size);
+	char folder[1024];
+	loose_folder(card_root, NULL, folder, sizeof(folder));
+	bool ok = save_track_pinned_to(t, asked, card_root, loose ? folder : NULL, NULL, 0, NULL, saved, saved_size, why, why_size);
 	close(pin);
 	return ok;
 }
 
-static bool save_track(const yandex_track_t *t, unsigned asked, char *why, size_t why_size) { return save_track_with_path(t, asked, why, why_size, NULL, 0); }
+// The next track of a list, into the list's folder. True when the list is done with,
+// for whatever reason; `why` says it when it was cut short.
+static bool save_list_track(entry_t *e, unsigned asked, char *id, size_t id_size, char *why, size_t why_size) {
+	why[0] = id[0] = '\0';
+	yandex_track_t *t = malloc(sizeof(*t));
+	int total = yandexlist_count(e->list);
+	char card_root[sizeof(root)];
+	int pin = t ? storage_pin_card(card_root, sizeof(card_root)) : -1;
+	if (pin < 0) {
+		free(t);
+		snprintf(why, why_size, "%s", tr("download_no_card"));
+		return true;
+	}
+	char folder[1024], path[1300] = "";
+	loose_folder(card_root, e->track.title, folder, sizeof(folder));
+	if (e->at == 0) {
+		streamsave_order_begin(folder);
+	}
+	bool room = streamsave_room(card_root);
+	bool have = room && (yandexlist_track(e->list, e->at, t) || (yandexlist_fetch_page(e->list, e->at / YANDEXLIST_PAGE) > 0 && yandexlist_track(e->list, e->at, t)));
+	// Not to be had, or not music: passed over, not a failure of the network.
+	bool wanted = have && t->available && t->content_type != YANDEX_CONTENT_EPISODE && t->content_type != YANDEX_CONTENT_AUDIOBOOK;
+	bool ok = wanted && save_track_pinned_to(t, asked, card_root, folder, NULL, 0, NULL, path, sizeof(path), why, why_size);
+	if (ok && path[0]) {
+		streamsave_order_add(folder, path, t->artist, t->title, t->duration);
+		snprintf(id, id_size, "%s", t->id);
+	} else if (wanted || !have) {
+		fprintf(stderr, "yandexdl: %s of the list not saved: %s\n", have ? t->id : "a track", have ? why : yandex_last_error());
+	}
+
+	pthread_mutex_lock(&lock);
+	bool current = asked == generation;
+	if (current) {
+		ok ? status.done++ : status.failed++;
+	}
+	pthread_mutex_unlock(&lock);
+	e->at++;
+	e->bad = ok || (have && !wanted) ? 0 : e->bad + 1;
+	bool whole = e->at >= total;
+	bool done = whole || !current || !room || e->bad >= LIST_BAD_MAX;
+	if (done) {
+		streamsave_order_end(folder, whole);
+	}
+	if (!room) {
+		snprintf(why, why_size, "%s", tr("card_full"));
+	} else if (whole || !current || e->bad < LIST_BAD_MAX) {
+		why[0] = '\0'; // one track of many: the count at the end says it
+	} else if (!why[0]) {
+		snprintf(why, why_size, "%s", have ? tr("download_failed") : yandex_last_error());
+	}
+	close(pin);
+	free(t);
+	return done;
+}
 
 static void library_look(void *user) {
 	(void)user;
@@ -1461,7 +1679,7 @@ static bool save_book(const entry_t *entry, unsigned asked, char *book_path,
       snprintf(source.cached, sizeof(source.cached), "/proc/self/fd/%d/%.460s",
                pin, relative);
     }
-    bool saved = save_track_pinned_to(&tracks[i], asked, card_root, anchored,
+    bool saved = save_track_pinned_to(&tracks[i], asked, card_root, NULL, anchored,
                                       i + 1, &source, filename,
                                       sizeof(filename), why, why_size);
     close(
@@ -1528,6 +1746,7 @@ static void *worker_main(void *arg) {
 	bool music_dirty = false;
 	unsigned destinations = 0;
 	char books_where[AUDIOBOOKDB_FOLDER_MAX] = "";
+	char list_where[YANDEX_TITLE_MAX + 2] = ""; // "/<list>", when a list is all that was saved
 	unsigned batch_generation = 0;
 	for (;;) {
 		pthread_mutex_lock(&lock);
@@ -1537,7 +1756,8 @@ static void *worker_main(void *arg) {
 		}
 		entry_t e = queue[0];
 		memmove(queue, queue + 1, (size_t)(--queue_len) * sizeof(*queue));
-		status.queued = queue_len;
+		status.queued = waiting() + (e.list ? yandexlist_count(e.list) - e.at - 1 : 0);
+		snprintf(list_name, sizeof(list_name), "%s", e.list ? e.track.title : "");
 		running = true;
 		unsigned asked = generation;
 		pthread_mutex_unlock(&lock);
@@ -1547,6 +1767,38 @@ static void *worker_main(void *arg) {
 			batch_generation = asked;
 		}
 
+		if (e.list) {
+			char why[256], id[YANDEX_ID_MAX];
+			bool done = save_list_track(&e, asked, id, sizeof(id), why, sizeof(why));
+			char name[200];
+			streamsave_list_name(e.track.title, name, sizeof(name));
+			snprintf(list_where, sizeof(list_where), "/%s", name);
+			if (id[0]) {
+				music_dirty = true;
+				tell(YANDEXDL_SAVED, 1, id);
+			}
+			destinations |= destinations && destinations != 8 ? 9 : 8;
+			// The rest of the list goes back to the front, unless everything was
+			// dropped meanwhile.
+			pthread_mutex_lock(&lock);
+			entry_t *grown = !done && asked == generation ? realloc(queue, (size_t)(queue_len + 1) * sizeof(*queue)) : NULL;
+			if (grown) {
+				queue = grown;
+				memmove(queue + 1, queue, (size_t)queue_len * sizeof(*queue));
+				queue[0] = e;
+				queue_len++;
+			}
+			pthread_mutex_unlock(&lock);
+			if (!grown) {
+				yandexlist_free(e.list);
+			}
+			if (why[0]) {
+				char text[420];
+				snprintf(text, sizeof(text), "%.150s: %s", e.track.title, why);
+				tell(YANDEXDL_FAILED, 1, text);
+			}
+			goto finish;
+		}
 		if (e.track.content_type == YANDEX_CONTENT_AUDIOBOOK)
 			e.book = true;
 		if (!e.book && e.track.album_id[0]) {
@@ -1617,7 +1869,7 @@ static void *worker_main(void *arg) {
 					memmove(queue + k, queue + take, (size_t)queue_len * sizeof(*queue));
 				}
 				queue_len += k;
-				status.queued = queue_len;
+				status.queued = waiting();
 				take = k;
 			}
 			pthread_mutex_unlock(&lock);
@@ -1625,8 +1877,7 @@ static void *worker_main(void *arg) {
 			printf("yandexdl: album %s, %d tracks to save\n", e.track.album_id, take);
 		} else {
 			char why[256], saved_path[512] = "";
-			bool known_music = meta_ok && strcmp(meta.id, e.track.album_id) == 0 && meta.content_type == YANDEX_CONTENT_MUSIC && e.track.content_type != YANDEX_CONTENT_EPISODE;
-			bool ok = known_music ? save_track(&e.track, asked, why, sizeof(why)) : save_track_with_path(&e.track, asked, why, sizeof(why), saved_path, sizeof(saved_path));
+			bool ok = save_track(&e.track, e.loose, asked, why, sizeof(why), saved_path, sizeof(saved_path));
 			pthread_mutex_lock(&lock);
 			bool stale = asked != generation;
 			if (!stale) {
@@ -1648,6 +1899,7 @@ static void *worker_main(void *arg) {
 			}
 		}
 
+	finish:
 		pthread_mutex_lock(&lock);
 		bool finished = queue_len == 0 && asked == generation;
 		int saved = status.done;
@@ -1657,19 +1909,21 @@ static void *worker_main(void *arg) {
 			status.active = false;
 			status.title[0] = '\0';
 			status.percent = -1;
+			list_name[0] = '\0';
 		}
 		pthread_mutex_unlock(&lock);
 		if (finished) {
+			picture_forget();
 			char music[600];
 			music_root(root, music, sizeof(music));
 			char where[700];
-			snprintf(where, sizeof(where), "%s/%s", strrchr(music, '/') ? strrchr(music, '/') + 1 : music, LIBRARY_FOLDER);
+			snprintf(where, sizeof(where), "%s/%s%s", strrchr(music, '/') ? strrchr(music, '/') + 1 : music, LIBRARY_FOLDER, destinations == 8 ? list_where : "");
 			printf("yandexdl: queue done, %d saved\n", saved);
 			if (music_dirty) {
 				// "Detect changes" finds the new folders: only those are read.
 				gui_post(library_look, NULL);
 			}
-			const char *destination = destinations == 1 ? where : destinations == 2 ? books_where : destinations == 4 ? PODCASTDL_FOLDER : "";
+			const char *destination = destinations == 1 || destinations & 8 ? where : destinations == 2 ? books_where : destinations == 4 ? PODCASTDL_FOLDER : "";
 			tell(YANDEXDL_FINISHED, saved, destination);
 			destinations = 0;
 			music_dirty = false;
@@ -1702,7 +1956,7 @@ static bool enqueue(const entry_t *e) {
 		status.done = status.failed = 0;
 		status.percent = -1;
 	}
-	status.queued = queue_len;
+	status.queued = waiting();
 	if (!worker_started) {
 		pthread_t th;
 		pthread_attr_t attr;
@@ -1721,12 +1975,45 @@ bool yandexdl_track(const yandex_track_t *track) {
 	if (!track || !track->id[0]) {
 		return false;
 	}
-	entry_t e = {.album = false, .track = *track};
+	entry_t e = {.loose = true, .track = *track};
 	bool ok = enqueue(&e);
 	if (ok) {
 		tell(YANDEXDL_QUEUED, 1, track->title);
 	}
 	return ok;
+}
+
+bool yandexdl_list(yandexlist_t *list, const char *title) {
+	if (!list || yandexlist_count(list) == 0 || !title || !title[0] || yandexdl_list_active(title)) {
+		return false;
+	}
+	entry_t e;
+	memset(&e, 0, sizeof(e));
+	snprintf(e.track.title, sizeof(e.track.title), "%s", title);
+	e.list = yandexlist_clone(list);
+	if (!e.list || !enqueue(&e)) {
+		yandexlist_free(e.list);
+		return false;
+	}
+	tell(YANDEXDL_QUEUED, yandexlist_count(list), title);
+	return true;
+}
+
+void yandexdl_list_folder(const char *title, char *out, size_t size) {
+	char music[600], name[200];
+	music_root("", music, sizeof(music));
+	streamsave_list_name(title, name, sizeof(name));
+	snprintf(out, size, "%s/%s/%s", music + 1, LIBRARY_FOLDER, name);
+}
+
+bool yandexdl_list_active(const char *title) {
+	pthread_mutex_lock(&lock);
+	bool active = title && title[0] && status.active && strcmp(list_name, title) == 0;
+	for (int i = 0; i < queue_len && !active; i++) {
+		active = title && queue[i].list && strcmp(queue[i].track.title, title) == 0;
+	}
+	pthread_mutex_unlock(&lock);
+	return active;
 }
 
 bool yandexdl_album(const char *album_id, const char *title) {
@@ -1818,7 +2105,11 @@ void yandexdl_cancel_all(void) {
 	pthread_mutex_lock(&lock);
 	bool had = status.active;
 	generation++;
+	for (int i = 0; i < queue_len; i++) {
+		yandexlist_free(queue[i].list);
+	}
 	queue_len = 0;
+	list_name[0] = '\0';
 	status.queued = 0;
 	pthread_mutex_unlock(&lock);
 	yandexcache_fetch_cancel();

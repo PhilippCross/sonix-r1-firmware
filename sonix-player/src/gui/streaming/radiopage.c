@@ -59,6 +59,10 @@ lv_obj_t *radiosearch_screen;
 // ---------------------------------------------------------------------------
 
 #define POLL_MS 300
+// While a list is being waited for: one the card has kept is there in a moment.
+#define POLL_LOADING_MS 60
+// How long the spinner turns alone before the page says what it is waiting for.
+#define LOADING_SLOW_MS 5000
 // Rows in the pool: a screenful (eight on the R1) and a half.
 #define ROW_POOL 14
 
@@ -176,11 +180,15 @@ static void set_message(const char *text) {
 	}
 }
 
+static uint32_t loading_since;
+
 // A request is on its way: the spinner, and nothing else.
 static void set_loading(void) {
 	lv_obj_set_hidden(list_note, true);
 	streamerror_hide(list_error);
 	lv_obj_set_hidden(list_spin, false);
+	loading_since = lv_tick_get();
+	lv_timer_set_period(list_timer, POLL_LOADING_MS);
 }
 
 // ---------------------------------------------------------------------------
@@ -702,6 +710,26 @@ static void error_watch(void) {
 	}
 }
 
+// The directory orders by popularity, which moves between two pages -- and the
+// first one may be yesterday's: a station already in the list is not listed again.
+static int drop_repeated(int got) {
+	int kept = 0;
+	for (int i = 0; i < got; i++) {
+		const radio_station_t *s = &stations[station_count + i];
+		bool repeated = false;
+		for (int k = 0; k < station_count && !repeated; k++) {
+			repeated = s->uuid[0] && strcmp(stations[k].uuid, s->uuid) == 0;
+		}
+		if (!repeated) {
+			if (kept != i) {
+				stations[station_count + kept] = *s;
+			}
+			kept++;
+		}
+	}
+	return kept;
+}
+
 // Watches the worker while a request is in flight, and the station playing.
 static void list_poll_cb(lv_timer_t *timer) {
 
@@ -743,10 +771,16 @@ static void list_poll_cb(lv_timer_t *timer) {
 	}
 
 	unsigned serial = radio_job_serial();
-	if (serial == last_job_serial) {
+	if (serial == last_job_serial || radio_job_state() == RADIO_JOB_BUSY) {
+		// Nothing yet -- or only the end of what was asked for before this.
+		if (!lv_obj_is_hidden(list_spin) && lv_obj_is_hidden(list_note) && lv_tick_elaps(loading_since) > LOADING_SLOW_MS) {
+			lv_label_set_text(list_note, tr("radio_directory_slow"));
+			lv_obj_set_hidden(list_note, false);
+		}
 		return;
 	}
 	last_job_serial = serial;
+	lv_timer_set_period(timer, POLL_MS);
 
 	bool appending = page_append;
 	page_append = false;
@@ -756,7 +790,7 @@ static void list_poll_cb(lv_timer_t *timer) {
 		if (!appending) {
 			// Where the list would have been, with Retry: the same
 			// request again (streamerror.h).
-			lv_obj_set_hidden(list_spin, true);
+			set_message(NULL); // the spinner, and the word that it is taking long
 			streamerror_show(list_error, streamerr_online() ? STREAM_ERR_NO_RESPONSE : STREAM_ERR_NO_WIFI,
 							 tr("radio_directory_unreachable"), retry_list, NULL);
 		}
@@ -783,6 +817,9 @@ static void list_poll_cb(lv_timer_t *timer) {
 	int got = 0;
 	if (room > 0) {
 		got = radio_get_stations(appending ? &stations[station_count] : stations, room);
+	}
+	if (appending) {
+		got = drop_repeated(got);
 	}
 
 	// Whether there is more is about what the server sent, not what survived

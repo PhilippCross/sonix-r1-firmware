@@ -1104,6 +1104,8 @@ static void retry_list(void);
 
 static void ensure_list(void);
 
+static void save_list_refresh(void);
+
 // Empties the page: no rows bound, no message. The rows themselves are made
 // the first time a list is shown (ensure_list): a player that never opens a
 // Yandex list never has them.
@@ -1150,6 +1152,7 @@ static void fill_list(void) {
 	fill_list_count(count);
 	lv_obj_set_hidden(list_message, true);
 	update_album_bar();
+	save_list_refresh();
 	if (count == 0 && shown && shown->error[0] && shown->error_class != STREAM_ERR_NONE) {
 		lv_obj_set_hidden(album_bar, true);
 		lv_obj_set_hidden(artist_bar, true);
@@ -1332,6 +1335,7 @@ static void show_list(const list_step_t *step) {
 	clear_list();
 	switch_screen(list_screen);
 	list_generation++;
+	save_list_refresh(); // away until the list is here
 	list_restore_pending = step->anchor.valid;
 	list_restore_generation = list_generation;
 	if (kind == JOB_SAVED || kind == JOB_SAVED_ALBUM) {
@@ -1898,6 +1902,57 @@ static void ensure_list(void) {
 	lv_obj_move_to_index(list_box, 1);
 }
 
+// ---------------------------------------------------------------------------
+// the whole list to the card
+// ---------------------------------------------------------------------------
+
+static lv_obj_t *save_list_btn; // in the header, left of the queue's
+static yandexlist_t *save_list_asked;
+
+static bool save_list_offered(void) {
+	return (list_kind == JOB_LIKED || list_kind == JOB_PLAYLIST || list_kind == JOB_CHART || list_kind == JOB_ARTIST_TRACKS) && shown && shown->generation == list_generation && shown->list && yandexlist_count(shown->list) > 0;
+}
+
+// Only on the lists made of tracks; lit while its tracks are being saved.
+static void save_list_refresh(void) {
+	bool offered = save_list_offered();
+	lv_obj_set_hidden(save_list_btn, !offered);
+	settingsrow_title_corner_slots(list_title, list_cfg, offered ? 2 : 1);
+	svcui_header_button_light(save_list_btn, offered && yandexdl_list_active(list_current.title));
+}
+
+static void save_list_forget(void *user) {
+	(void)user;
+	yandexlist_free(save_list_asked);
+	save_list_asked = NULL;
+}
+
+static void save_list_confirmed(void *user) {
+	if (!yandexdl_list(save_list_asked, list_current.title)) {
+		save_refused();
+	}
+	save_list_forget(user);
+	save_list_refresh();
+}
+
+static void save_list_stop(void *user) {
+	yandexdl_cancel_all();
+	save_list_forget(user);
+}
+
+static void save_list_cb(lv_event_t *e) {
+	(void)e;
+	if (switcher_back_drag_active() || !save_list_offered()) {
+		return;
+	}
+	char folder[400];
+	yandexdl_list_folder(list_current.title, folder, sizeof(folder));
+	bool saving = yandexdl_list_active(list_current.title);
+	save_list_forget(NULL);
+	save_list_asked = yandexlist_ref(shown->list);
+	svcui_save_list_ask(folder, yandexlist_count(shown->list), saving, saving ? save_list_stop : save_list_confirmed, save_list_forget);
+}
+
 static void build_list_page(gui_config_t *cfg) {
 	list_cfg = cfg;
 	list_screen = lv_obj_create(NULL);
@@ -1906,6 +1961,8 @@ static void build_list_page(gui_config_t *cfg) {
 	list_title = settingsrow_title(list_screen, cfg, "");
 	settingsrow_title_corner_slots(list_title, cfg, 1);
 	trackmenu_queue_button(list_screen, cfg, 0);
+	save_list_btn = svcui_header_button(list_screen, cfg, 1, &icon_download, save_list_cb, NULL);
+	lv_obj_set_hidden(save_list_btn, true);
 	int top = settingsrow_content_top(cfg);
 
 	wave_bar = svcui_bar(list_screen);
@@ -2423,6 +2480,7 @@ static void save_note_async(void *user) {
 		break;
 	}
 	save_status_refresh();
+	save_list_refresh();
 	free(note);
 }
 

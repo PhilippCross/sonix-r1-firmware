@@ -8,7 +8,8 @@
 // The pull-down control centre (2.0): dragging down from the status bar, or a
 // tap on it, brings a card down under the bar with the round buttons -- a tap
 // switches what one stands for, a hold opens its page -- and the brightness
-// slider. A tap outside or a swipe up of SX_CC_CLOSE_PX puts it away.
+// slider. A tap outside puts it away, and so does a swipe up of SX_CC_CLOSE_PX,
+// on the card or anywhere else on the screen.
 void quickpanel_init(gui_config_t *cfg);
 void quickpanel_open(void);
 

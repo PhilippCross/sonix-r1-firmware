@@ -6,6 +6,9 @@ player_root=$(cd "$(dirname "$0")/.." && pwd)
 repo_root=$(dirname "$player_root")
 output=$(realpath -m "${1:?Supply a disposable output directory}")
 test_root=$(mktemp -d /tmp/sonix-graphite-test.XXXXXX)
+if [ -n "${SONIX_UI_TEST_SAVE_LIST:-}" ]; then # the same stand-in, with covers and MP3s to give
+    export SONIX_UI_TEST_YANDEX_COVERS=1
+fi
 mkdir -p "$output" /tmp/.local /tmp/sonix /mnt/sd_0
 python3 "${SONIX_UI_TEST_FIXTURES:-$player_root/tests/graphite_fixtures.py}" "$test_root"
 if [ -n "${SONIX_UI_TEST_SERVICES:-}${SONIX_UI_TEST_SEARCH_TITLES:-}" ]; then # every service signed in, and answering at once
@@ -21,7 +24,8 @@ mock_pid=$!
 yandex_pid=
 search_sources_pid=
 releases_pid=
-trap 'kill "$mock_pid" 2>/dev/null || true; if [ -n "$yandex_pid" ]; then kill "$yandex_pid" 2>/dev/null || true; fi; if [ -n "$search_sources_pid" ]; then kill "$search_sources_pid" 2>/dev/null || true; fi; if [ -n "$releases_pid" ]; then kill "$releases_pid" 2>/dev/null || true; fi' EXIT
+radio_pid=
+trap 'kill "$mock_pid" 2>/dev/null || true; if [ -n "$yandex_pid" ]; then kill "$yandex_pid" 2>/dev/null || true; fi; if [ -n "$search_sources_pid" ]; then kill "$search_sources_pid" 2>/dev/null || true; fi; if [ -n "$releases_pid" ]; then kill "$releases_pid" 2>/dev/null || true; fi; if [ -n "$radio_pid" ]; then kill "$radio_pid" 2>/dev/null || true; fi' EXIT
 sleep 1
 kill -0 "$mock_pid" # A conflicting port must fail, never reuse someone else's service.
 if [ "${SONIX_UI_TEST_SEARCH_NETWORK:-}" = 1 ] || [ "${SONIX_UI_TEST_SEARCH_SOURCES:-}" = 1 ] || [ -n "${SONIX_UI_TEST_YANDEX_COVERS:-}" ]; then
@@ -58,6 +62,14 @@ if [ -n "${SONIX_UI_TEST_UPDATE:-}" ]; then # a GitHub with releases to offer
     releases_pid=$!
     sleep 1
     kill -0 "$releases_pid"
+fi
+
+if [ -n "${SONIX_UI_TEST_RADIO:-}" ]; then # a directory of stations with a server that says nothing
+    export SONIX_UI_TEST_RADIO_PORT=$((mock_port + 4)); (( SONIX_UI_TEST_RADIO_PORT < 65535 ))
+    python3 "$player_root/tools/radio_mock.py" "$SONIX_UI_TEST_RADIO_PORT" > "$output/radio-mock.log" 2>&1 &
+    radio_pid=$!
+    sleep 1
+    kill -0 "$radio_pid"
 fi
 
 for height in 800 720; do
@@ -191,7 +203,7 @@ export SONIX_UI_TEST_TRACK="$SONIX_TEST_ROOT/card/Graphite/Time.flac"
 export SONIX_UI_TEST_STREAM_TRACK="$(dirname "$SONIX_TEST_ROOT")/Dogs.flac"
 export SONIX_UI_TEST_BOOK=$(find "$SONIX_TEST_ROOT/card/Audiobooks" -name "Home resume.flac" -print -quit)
 export SONIX_UI_TEST_NEXT="$SONIX_TEST_ROOT/card/Graphite/Echoes.flac"
-if [ -n "${SONIX_UI_TEST_SETTINGS:-}${SONIX_UI_TEST_TEXT:-}${SONIX_UI_TEST_SERVICES:-}" ]; then # radios that answer, for their pages to show something
+if [ -n "${SONIX_UI_TEST_SETTINGS:-}${SONIX_UI_TEST_TEXT:-}${SONIX_UI_TEST_LANGUAGE_CHANGE:-}${SONIX_UI_TEST_SERVICES:-}${SONIX_UI_TEST_RADIO:-}" ]; then # radios that answer, for their pages to show something
     export SONIX_BT_FAKE=1 SONIX_WIFI_FAKE=1
 fi
 timeout -k 5s 240s ./sonix_ui_test > "$SONIX_TEST_OUTPUT/run.log" 2>&1

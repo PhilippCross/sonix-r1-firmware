@@ -62,6 +62,14 @@ if os.environ.get("SONIX_UI_TEST_YANDEX_COVERS"):
     for number, colour in enumerate([(220, 30, 30), (30, 190, 40), (30, 60, 230), (230, 220, 30), (220, 40, 220), (30, 220, 220)]):
         Image.new("RGB", (400, 400), colour).save(root / f"cover-{5000 + number}.jpg", quality=95)
 
+if os.environ.get("SONIX_UI_TEST_SAVE_LIST"):
+    # A FLAC as Yandex gives it (encrypted), and one for every "flac" of Zvuk's.
+    subprocess.run(["flac", "--silent", "--force", f"--output-name={root / 'native.flac'}", str(wave_path)], check=True)
+    for name in ("moovfirst.mp4", "moovlast.mp4"):
+        shutil.copy2(root / "native.flac", root / name)
+    subprocess.run(["openssl", "enc", "-aes-128-ctr", "-K", "00112233445566778899aabbccddeeff", "-iv", "0" * 32,
+                    "-in", str(root / "native.flac"), "-out", str(root / "t102.enc")], check=True)
+
 audio_books = root / "card" / "Audiobooks" / ("\u041a\u043d\u0438\u0433\u0438 - " + "Long library folder " * 6)
 if os.environ.get("SONIX_UI_TEST_UX_CONTEXT"):
     subprocess.run(["flac", "--silent", "--force", "--tag=TITLE=Dogs",

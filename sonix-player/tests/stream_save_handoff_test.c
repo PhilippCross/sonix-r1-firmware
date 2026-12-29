@@ -5,7 +5,7 @@
  * for service in YANDEX ZVUK; do
  *   cc -std=gnu11 -O1 -g -DHOST_BUILD -DSONIX_ZVUK -DTEST_$service \
  *     -DLV_CONF_INCLUDE_SIMPLE -I. -ffunction-sections -fdata-sections \
- *     tests/stream_save_handoff_test.c src/system/library/mp4flac.c \
+ *     tests/stream_save_handoff_test.c src/system/library/mp4flac.c src/system/streaming/streamsave.c \
  *     -Wl,--gc-sections -pthread -o /tmp/stream_save_handoff_test && \
  *     /tmp/stream_save_handoff_test || exit 1
  * done
@@ -36,7 +36,10 @@ static int fixture_stat(const char *, struct stat *);
 #undef stat
 static FILE *fixture_fopen(const char *path, const char *mode) {
 	(void)path;
-	(void)mode;
+	if (mode[0] == 'r') { // the index of what is saved: there is none
+		errno = ENOENT;
+		return NULL;
+	}
 	assert(!"cancelled or failed HTTP must not open a late file");
 	return NULL;
 }
@@ -149,6 +152,18 @@ bool zvukcache_find(const char *id, char *out, size_t size) {
 	return false;
 }
 zvuk_quality_t zvuk_get_quality(void) { return ZVUK_QUALITY_FLAC; }
+const char *zvuk_stream_headers(void) { return ""; }
+bool http_get_ex(const char *url, const char *extra, bool body, char **out, size_t *len, size_t limit, int timeout, int *status) {
+	(void)url;
+	(void)extra;
+	(void)body;
+	(void)out;
+	(void)len;
+	(void)limit;
+	(void)timeout;
+	(void)status;
+	return false;
+}
 #endif
 bool http_get(const char *url, char **out, size_t *len, size_t cap, int timeout) {
 	(void)url;
@@ -159,6 +174,21 @@ bool http_get(const char *url, char **out, size_t *len, size_t cap, int timeout)
 	return false;
 }
 #ifdef TEST_YANDEX
+bool yandexsaved_has(const char *id) { return !id; }
+bool yandexsaved_local(const char *id, char *out, size_t size) {
+	(void)id;
+	(void)out;
+	(void)size;
+	return false;
+}
+bool yandexsaved_track_for_path(const char *path, char *id, size_t id_size, char *album, size_t album_size) {
+	(void)path;
+	(void)id;
+	(void)id_size;
+	(void)album;
+	(void)album_size;
+	return false;
+}
 void yandexsaved_add(const yandex_track_t *t, const char *artist, int year, int count, const char *path) {
 	(void)t;
 	(void)artist;
@@ -184,7 +214,7 @@ bool zvukcache_fetch(const char *id, const zvuk_stream_t *file, FILE *out, void 
 	assert(!"unexpected file download");
 	return false;
 }
-static void run(bool no_pin, bool cancel_album, bool cancel_file) {
+static void run(bool loose, bool no_pin, bool cancel_album, bool cancel_file) {
 	deny_pin = no_pin;
 	cancel_metadata = cancel_album;
 	cancel_stream = cancel_file;
@@ -203,7 +233,11 @@ static void run(bool no_pin, bool cancel_album, bool cancel_file) {
 	strcpy(t.album, "Album");
 	strcpy(t.artist, "Artist");
 	char why[256];
-	assert(!save_track(&t, 1, why, sizeof(why)));
+#ifdef TEST_YANDEX
+	assert(!save_track(&t, loose, 1, why, sizeof(why), NULL, 0));
+#else
+	assert(!save_track(&t, loose, 1, why, sizeof(why)));
+#endif
 	assert(why[0]);
 	if (no_pin) {
 		assert(metadata_calls == 0 && mkdir_calls == 0);
@@ -215,11 +249,13 @@ static void run(bool no_pin, bool cancel_album, bool cancel_file) {
 	}
 }
 int main(void) {
-	run(true, false, false);
-	run(false, true, false);
-	run(false, false, false);
-	run(false, false, true);
-	assert(pin_count == 3);
+	for (int loose = 0; loose < 2; loose++) { // with its album, and by itself
+		run(loose, true, false, false);
+		run(loose, false, true, false);
+		run(loose, false, false, false);
+		run(loose, false, false, true);
+	}
+	assert(pin_count == 6);
 	puts("PASS: save pin closes on all early failures; cancelled HTTP cannot create a late file");
 	return 0;
 }

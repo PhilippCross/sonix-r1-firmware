@@ -3,7 +3,7 @@
  * cc -std=gnu11 -O1 -DHOST_BUILD -DLV_CONF_INCLUDE_SIMPLE -I.
  * -ffunction-sections -fdata-sections tests/yandex_book_download_test.c
  * src/system/streaming/bookdownload.c src/system/streaming/streamcover.c
- * src/system/library/mp4flac.c build_host/system/image/stb_image_impl.o
+ * src/system/library/mp4flac.c src/system/streaming/streamsave.c build_host/system/image/stb_image_impl.o
  * -Wl,--gc-sections -pthread -lm -o /tmp/book-download && /tmp/book-download
  */
 #define _GNU_SOURCE 1
@@ -35,6 +35,38 @@ void audiobookdb_folder(char *out, size_t size) { snprintf(out, size, "Books/Aud
 void audiobookdb_request_scan(const char *path) {
 	assert(strstr(path, "/Books/Audio"));
 	scan_requests++;
+}
+// No list is saved here, and nothing is on the card from before.
+int yandexlist_count(yandexlist_t *list) {
+	assert(!list);
+	return 0;
+}
+bool yandexlist_track(yandexlist_t *list, int index, yandex_track_t *out) {
+	(void)index;
+	(void)out;
+	assert(!list);
+	return false;
+}
+int yandexlist_fetch_page(yandexlist_t *list, int page) {
+	(void)page;
+	assert(!list);
+	return -1;
+}
+void yandexlist_free(yandexlist_t *list) { assert(!list); }
+bool yandexsaved_has(const char *id) { return !id; }
+bool yandexsaved_local(const char *id, char *out, size_t size) {
+	(void)id;
+	(void)out;
+	(void)size;
+	return false;
+}
+bool yandexsaved_track_for_path(const char *path, char *id, size_t id_size, char *album, size_t album_size) {
+	(void)path;
+	(void)id;
+	(void)id_size;
+	(void)album;
+	(void)album_size;
+	return false;
 }
 bool gui_post(void (*cb)(void *), void *user) {
 	cb(user);
@@ -259,13 +291,13 @@ int main(void) {
 		worker_main(NULL);
 	assert(music_index_writes == 1 && music_scans == 1 && queue_len == 0);
 	char song[600];
-	snprintf(song, sizeof(song), "%s/Music/Yandex Music/MusicArtist/MusicAlbum/Song.mp3", card);
+	snprintf(song, sizeof(song), "%s/Music/yandex/MusicArtist/MusicAlbum/Song.mp3", card);
 	assert(unlink(song) == 0);
-	snprintf(song, sizeof(song), "%s/Music/Yandex Music/MusicArtist/MusicAlbum", card);
+	snprintf(song, sizeof(song), "%s/Music/yandex/MusicArtist/MusicAlbum", card);
 	assert(rmdir(song) == 0);
-	snprintf(song, sizeof(song), "%s/Music/Yandex Music/MusicArtist", card);
+	snprintf(song, sizeof(song), "%s/Music/yandex/MusicArtist", card);
 	assert(rmdir(song) == 0);
-	snprintf(song, sizeof(song), "%s/Music/Yandex Music", card);
+	snprintf(song, sizeof(song), "%s/Music/yandex", card);
 	assert(rmdir(song) == 0);
 	snprintf(song, sizeof(song), "%s/Music", card);
 	assert(rmdir(song) == 0);
@@ -277,11 +309,11 @@ int main(void) {
 	episode.content_type = YANDEX_CONTENT_EPISODE;
 	char episode_path[512];
 	fail_podcast_tags = true;
-	assert(!save_track_with_path(&episode, 1, why, sizeof(why), episode_path, sizeof(episode_path)));
+	assert(!save_track(&episode, false, 1, why, sizeof(why), episode_path, sizeof(episode_path)));
 	snprintf(episode_path, sizeof(episode_path), "%s/Podcast/Show/Episode.mp3", card);
 	assert(access(episode_path, F_OK) != 0 && music_index_writes == 1);
 	fail_podcast_tags = false;
-	assert(save_track_with_path(&episode, 1, why, sizeof(why), episode_path, sizeof(episode_path)));
+	assert(save_track(&episode, false, 1, why, sizeof(why), episode_path, sizeof(episode_path)));
 	assert(access(episode_path, F_OK) == 0 && podcast_tags == 2 && music_index_writes == 1);
 	char episode_meta[600];
 	snprintf(episode_meta, sizeof(episode_meta), "%s.tags", episode_path);

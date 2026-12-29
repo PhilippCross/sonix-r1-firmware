@@ -2,6 +2,7 @@
 // Uses LVGL's own input and rendering API; no desktop automation is required.
 #include "src/system/core/logging.h"
 #include <assert.h>
+#include <libgen.h>
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
@@ -1321,8 +1322,12 @@ static void tile_edit_states(void) {
 #include "graphite_throws.inc"
 #include "graphite_looks.inc"
 #include "graphite_text.inc"
+#include "graphite_language.inc"
+#include "graphite_delete_track.inc"
+#include "graphite_radio.inc"
 #include "graphite_shade.inc"
 #include "graphite_services.inc"
+#include "graphite_save_list.inc"
 #include "graphite_fade.inc"
 #include "graphite_fileops.inc"
 // clang-format on
@@ -1346,12 +1351,28 @@ static void run(lv_timer_t *timer) {
 		cover_swipe_states(timer);
 		return;
 	}
+	if (getenv("SONIX_UI_TEST_SAVE_LIST")) {
+		save_list_states(timer);
+		return;
+	}
 	if (getenv("SONIX_UI_TEST_YANDEX_COVERS")) {
 		stream_covers_states(timer);
 		return;
 	}
 	if (getenv("SONIX_UI_TEST_SERVICES")) {
 		services_states(timer);
+		return;
+	}
+	if (getenv("SONIX_UI_TEST_RADIO")) {
+		radio_states(timer);
+		return;
+	}
+	if (getenv("SONIX_UI_TEST_DELETE_TRACK")) {
+		delete_track_states(timer);
+		return;
+	}
+	if (getenv("SONIX_UI_TEST_LANGUAGE_CHANGE")) {
+		language_states(timer);
 		return;
 	}
 	if (getenv("SONIX_UI_TEST_TEXT")) {

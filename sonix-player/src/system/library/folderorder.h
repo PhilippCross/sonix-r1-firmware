@@ -12,6 +12,8 @@
 // built in the same one, so the track after the one tapped is the one under
 // it on the screen. Both ask here, which is what keeps the two from drifting.
 //
+// A folder a service's list was saved into (streamsave.h) goes by the list instead.
+//
 // What a file's place is comes from the library index, which already holds
 // the album, disc and track number of every scanned file. A file the index
 // does not hold yet -- copied on since the last scan -- is opened for its tags

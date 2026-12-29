@@ -1037,6 +1037,8 @@ static void row_detail(int index, char *out, size_t size) {
 
 static void refresh_listening(void);
 static void refresh_card_empty(void);
+static lv_obj_t *card_tree; // what a filled folder looks like
+static void card_tree_text(void);
 
 // `from` is the first NEW entry: 0 is a different list, a higher value is
 // another page of the same one appended at the end. No widget is created or
@@ -3089,14 +3091,25 @@ static void build_card_empty(lv_obj_t *parent) {
 	lv_obj_set_style_pad_all(tree, 14, 0);
 	lv_obj_set_scrollable(tree, false);
 	lv_obj_set_event_bubble(tree, true);
-	lv_obj_t *tree_text = lv_label_create(tree);
-	lv_label_set_text_fmt(tree_text, "%s/\n    %s/\n        cover.jpg\n        2026-10-05 %s.mp3", PODCASTDL_FOLDER,
-						  tr("podcast_tree_show"), tr("podcast_tree_episode"));
+	card_tree = lv_label_create(tree);
+	lv_obj_t *tree_text = card_tree;
+	card_tree_text();
 	lv_obj_add_style(tree_text, &theme_style_text, 0);
 	lv_obj_set_style_text_font(tree_text, &font_ui_18, 0);
 	lv_obj_set_style_text_line_space(tree_text, 4, 0);
 
 	lv_obj_set_hidden(card_empty, true);
+}
+
+// Put together out of several strings, so a change of the language does not reach
+// it: written again each time the page comes up.
+static void card_tree_text(void) {
+	char text[200];
+	snprintf(text, sizeof(text), "%s/\n    %s/\n        cover.jpg\n        2026-10-05 %s.mp3", PODCASTDL_FOLDER,
+			 tr("podcast_tree_show"), tr("podcast_tree_episode"));
+	if (card_tree && strcmp(lv_label_get_text(card_tree), text) != 0) {
+		lv_label_set_text(card_tree, text);
+	}
 }
 
 // The empty card's explanation, in the list's place, only on that pill and
@@ -3551,6 +3564,11 @@ static void refresh_page_state(void) {
 
 // The network watch, awake only while the page is up (wifi_watch_cb).
 static lv_timer_t *wifi_watch_timer;
+
+static void page_loading_cb(lv_event_t *e) {
+	(void)e;
+	card_tree_text();
+}
 
 static void page_loaded_cb(lv_event_t *e) {
 	if (wifi_watch_timer) {
@@ -4049,6 +4067,7 @@ void podcastpage_init(gui_config_t *cfg) {
 	// yet and the Wi-Fi may not be up.
 	refresh_notes();
 
+	lv_obj_add_event_cb(podcast_screen, page_loading_cb, LV_EVENT_SCREEN_LOAD_START, NULL);
 	lv_obj_add_event_cb(podcast_screen, page_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
 }
 

@@ -273,11 +273,12 @@ static const char *tile_text_fit(const char *text, const lv_font_t *font, int wi
 	return strcmp(out, text) != 0 ? out : text;
 }
 
-// A tile caption keeps its text whole here, so the cut above can be redone
-// when the text size changes with the page still open: the cut is measured in
-// the font of the moment, and the old one would be kept for another font.
+// A tile caption keeps its tag here, so the cut above can be redone when the
+// text size or the language changes with the page still open: the cut is measured
+// in the font of the moment, and the old one would be kept for another font. The
+// tag and not the words, or the tile would go on in the language it was made in.
 typedef struct tile_text {
-	char *original;
+	char *tag;
 	const lv_font_t *fitted_font;
 	int fitted_width;
 	// In the middle of the tile a name of one line stands between the two a
@@ -288,7 +289,7 @@ typedef struct tile_text {
 	void (*fill)(char *, size_t);
 } tile_text_t;
 
-static void tile_text_set(lv_obj_t *label, tile_text_t *src, const char *text);
+static void tile_text_set(lv_obj_t *label, tile_text_t *src, const char *tag);
 static tile_text_t *tile_text_attach(lv_obj_t *label);
 
 // A tile is as wide as it is, and the text on it is three sizes in twelve
@@ -309,10 +310,11 @@ static void tile_text_apply(lv_obj_t *label, tile_text_t *src) {
 		max_lines = 1;
 	}
 	const lv_font_t *font = NAME_FONTS[0];
-	const char *fitted = tile_text_fit(src->original, font, width, max_lines);
-	for (int i = 1; i < TILE_FONT_STEPS && strstr(fitted, TILE_TEXT_DOTS) && !strstr(src->original, TILE_TEXT_DOTS); i++) {
+	const char *whole = tr(src->tag);
+	const char *fitted = tile_text_fit(whole, font, width, max_lines);
+	for (int i = 1; i < TILE_FONT_STEPS && strstr(fitted, TILE_TEXT_DOTS) && !strstr(whole, TILE_TEXT_DOTS); i++) {
 		font = NAME_FONTS[i];
-		fitted = tile_text_fit(src->original, font, width, max_lines);
+		fitted = tile_text_fit(whole, font, width, max_lines);
 	}
 	src->fitted_font = font; // before the style is set: its event comes back here
 	src->fitted_width = width;
@@ -360,12 +362,12 @@ static void tile_subtitle_fill(lv_obj_t *sub, int width) {
 static void tile_text_event_cb(lv_event_t *e) {
 	lv_obj_t *label = (lv_obj_t *)lv_event_get_target(e);
 	tile_text_t *src = (tile_text_t *)lv_obj_get_user_data(label);
-	if (!src || !src->original) {
+	if (!src || !src->tag) {
 		return;
 	}
 	if (lv_event_get_code(e) == LV_EVENT_DELETE) {
-		free(src->original);
-		src->original = NULL;
+		free(src->tag);
+		src->tag = NULL;
 		lv_obj_set_user_data(label, NULL);
 		free(src);
 		return;
@@ -376,20 +378,20 @@ static void tile_text_event_cb(lv_event_t *e) {
 	}
 }
 
-static void tile_text_set(lv_obj_t *label, tile_text_t *src, const char *text) {
+static void tile_text_set(lv_obj_t *label, tile_text_t *src, const char *tag) {
 	if (!src) {
-		lv_label_set_text(label, text ? text : "");
+		lv_label_set_text(label, tr(tag));
 		return;
 	}
-	if (!text) {
-		text = "";
+	if (!tag) {
+		tag = "";
 	}
-	if (!src->original || strcmp(src->original, text) != 0) {
-		free(src->original);
-		src->original = strdup(text);
+	if (!src->tag || strcmp(src->tag, tag) != 0) {
+		free(src->tag);
+		src->tag = strdup(tag);
 	}
-	if (!src->original) {
-		lv_label_set_text(label, text);
+	if (!src->tag) {
+		lv_label_set_text(label, tr(tag));
 		return;
 	}
 	src->fitted_font = NULL;
@@ -538,7 +540,7 @@ static void tile_layout_resized(void) {
 	for (tile_layout_t *lay = tile_layouts; lay; lay = lay->next) {
 		lv_obj_update_layout(lay->label);
 		tile_text_t *src = (tile_text_t *)lv_obj_get_user_data(lay->label);
-		if (src && src->original) {
+		if (src && src->tag) {
 			tile_text_apply(lay->label, src);
 		}
 	}
@@ -687,7 +689,7 @@ void gridpage_set_tile(lv_obj_t *grid, int index, const lv_image_dsc_t *icon, co
 	}
 	if (label) {
 		lv_obj_t *tile_label = lv_obj_get_child(tile, TILE_LABEL_CHILD);
-		tile_text_set(tile_label, (tile_text_t *)lv_obj_get_user_data(tile_label), tr(label));
+		tile_text_set(tile_label, (tile_text_t *)lv_obj_get_user_data(tile_label), label);
 	}
 }
 
@@ -746,7 +748,7 @@ static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int h
 	// Where the three sit inside the tile, in the look and at the font of the
 	// moment -- and again every time either is switched while the page is open.
 	tile_layout_attach(tile, icon, label, subtitle, width, height, entry);
-	tile_text_set(label, name_text, tr(entry->label));
+	tile_text_set(label, name_text, entry->label);
 
 	if (entry->target) {
 		lv_obj_add_event_cb(tile, target_cb, LV_EVENT_CLICKED, entry->target);

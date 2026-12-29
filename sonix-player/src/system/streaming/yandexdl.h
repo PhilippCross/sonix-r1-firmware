@@ -4,12 +4,16 @@
 #include <stdbool.h>
 
 #include "src/system/streaming/yandex.h"
+#include "src/system/streaming/yandexlist.h"
 
 // Yandex Music tracks saved for good into the music library, as ordinary
 // tagged files the library scan files like any other:
 //
-//   <music>/Yandex Music/<Album artist>/<Album (Year)>/<NN - Title>.<ext>
+//   <music>/yandex/<Artist - Title>.<ext>              a track by itself
+//   <music>/yandex/<Playlist>/<Artist - Title>.<ext>   a list (streamsave.h)
+//   <music>/yandex/<Album artist>/<Album (Year)>/<NN - Title>.<ext>   an album
 //
+// (Up to 1.5.5 it was "Yandex Music", and a single track went to its album's folder.)
 // <music> is the first of the folders the library scan is limited to, when it
 // is limited ("Settings > Library > Folders"), and otherwise "Music" at the
 // root of the card -- so the files are always somewhere the scan reads. A
@@ -45,6 +49,15 @@
 
 // Queues one track. False when the queue is full or there is no card.
 bool yandexdl_track(const yandex_track_t *track);
+// Queues every track of `list`, for a folder called `title`. One queue entry however
+// long the list is; the list is copied. What the folder has already is not fetched
+// again, so the same button brings a playlist up to date. Stops by itself, saying
+// so, when the card is nearly full or the tracks stop coming.
+bool yandexdl_list(yandexlist_t *list, const char *title);
+// Where on the card it would go: "Music/yandex/<Playlist>".
+void yandexdl_list_folder(const char *title, char *out, size_t size);
+// Whether the list of that name is being saved or waits its turn.
+bool yandexdl_list_active(const char *title);
 // Queues a whole album: its track list is asked for on the worker.
 bool yandexdl_album(const char *album_id, const char *title);
 // Complete book to the configured Audiobooks folder, one queued job. Available

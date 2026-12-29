@@ -23,35 +23,13 @@
 #include "src/system/net/tls.h"
 #include "src/system/playback/playhistory.h"
 #include "src/system/streaming/onair.h"
+#include "src/system/streaming/radiodir.h"
 #include "src/system/streaming/radioflac.h"
 
 // The MP3 frame decoder on its own -- no file, no seeking, no length. This is
 // minimp3's core, which dr_mp3 carries; the implementation is compiled once in
 // decode.c, so only the declarations are wanted here.
 #include "src/system/decode/dr_mp3.h"
-
-// ---------------------------------------------------------------------------
-// The directory server
-//
-// radio-browser.info is a set of mirrors behind one name. There is a DNS-based
-// way to pick one, but a plain list tried in order is enough for a player that
-// makes a handful of requests a session, and it works the same on a device
-// whose resolver only does A records.
-// ---------------------------------------------------------------------------
-
-static const char *const API_HOSTS[] = {
-	"de2.api.radio-browser.info",
-	"de1.api.radio-browser.info",
-	"all.api.radio-browser.info",
-};
-#define API_HOST_COUNT ((int)(sizeof(API_HOSTS) / sizeof(API_HOSTS[0])))
-
-// Which mirror answered last. Tried first next time, so a session that got
-// through once keeps talking to the same machine.
-static int api_host_index;
-
-#define API_TIMEOUT_SECS 12
-#define API_MAX_BYTES (1024 * 1024)
 
 #define RADIO_MAX_TERMS 300
 #define RADIO_MAX_STATIONS RADIO_PAGE_SIZE
@@ -283,42 +261,6 @@ static int json_int(const char *obj, const char *obj_end, const char *key) {
 // Fetching
 // ---------------------------------------------------------------------------
 
-// GETs `path` from whichever mirror answers, trying them in order from the one
-// that worked last.
-//
-// [radio] api_host in the config is tried first when it is set. The directory
-// has changed which machines it answers on before, and a player that can be
-// pointed at the new one by editing a line beats a player that needs a new
-// build.
-static char *api_get(const char *path) {
-	const char *override = config_get_copy("radio", "api_host", "", (char[CONFIG_VALUE_SIZE]){0}, CONFIG_VALUE_SIZE);
-	if (override && *override) {
-		char url[1400];
-		snprintf(url, sizeof(url), "http://%s%s", override, path);
-
-		char *body = NULL;
-		if (http_get(url, &body, NULL, API_MAX_BYTES, API_TIMEOUT_SECS)) {
-			return body;
-		}
-		fprintf(stderr, "radio: %s (from the config) did not answer\n", override);
-	}
-
-	for (int i = 0; i < API_HOST_COUNT; i++) {
-		int index = (api_host_index + i) % API_HOST_COUNT;
-
-		char url[1400];
-		snprintf(url, sizeof(url), "http://%s%s", API_HOSTS[index], path);
-
-		char *body = NULL;
-		if (http_get(url, &body, NULL, API_MAX_BYTES, API_TIMEOUT_SECS)) {
-			api_host_index = index;
-			return body;
-		}
-		fprintf(stderr, "radio: %s did not answer\n", API_HOSTS[index]);
-	}
-	return NULL;
-}
-
 // ---------------------------------------------------------------------------
 // Worker state
 // ---------------------------------------------------------------------------
@@ -531,74 +473,95 @@ static void sort_terms(radio_browse_t kind, radio_term_t *terms, int count) {
 	qsort(terms, (size_t)count, sizeof(*terms), term_by_label);
 }
 
-static void run_terms_job(radio_browse_t kind) {
-	const char *path = NULL;
+// A newer request is waiting: the answer to this one is not wanted any more.
+static bool job_dropped(void) {
+	pthread_mutex_lock(&job_lock);
+	bool newer = pending_kind != JOB_NONE;
+	pthread_mutex_unlock(&job_lock);
+	return newer;
+}
+
+static const char *terms_path(radio_browse_t kind) {
 	switch (kind) {
 	case RADIO_BROWSE_LANGUAGES:
-		path = "/json/languages?order=stationcount&reverse=true&limit=250";
-		break;
+		return "/json/languages?order=stationcount&reverse=true&limit=250";
 	case RADIO_BROWSE_COUNTRIES:
 		// /json/countries, not /json/countrycodes: the codes are exact and
 		// easy to search but "IT" and "DE" are not a list anyone wants to
 		// read. The names are the directory's own English ones, which is the
 		// same vocabulary the languages and the genres come back in.
-		path = "/json/countries?order=stationcount&reverse=true&limit=250";
-		break;
+		return "/json/countries?order=stationcount&reverse=true&limit=250";
 	case RADIO_BROWSE_GENRES:
 	default:
-		path = "/json/tags?order=stationcount&reverse=true&limit=250";
-		break;
+		return "/json/tags?order=stationcount&reverse=true&limit=250";
 	}
+}
 
-	char *body = api_get(path);
-	if (!body) {
-		pthread_mutex_lock(&job_lock);
-		job_state = RADIO_JOB_FAILED;
-		job_serial++;
-		pthread_mutex_unlock(&job_lock);
-		return;
-	}
-
-	radio_term_t *terms = calloc(RADIO_MAX_TERMS, sizeof(*terms));
-	int count = terms ? parse_terms(body, kind, terms, RADIO_MAX_TERMS) : 0;
-	free(body);
+// Hands an answer over and wakes the page; NULL: there is none. An answer that
+// comes when something else has been asked for since is not shown: the page would
+// take it for the one it is waiting for.
+static void publish(job_kind_t kind, radio_browse_t browse, const char *body) {
+	bool is_terms = kind == JOB_TERMS;
+	radio_term_t *terms = body && is_terms ? calloc(RADIO_MAX_TERMS, sizeof(*terms)) : NULL;
+	radio_station_t *parsed = body && !is_terms ? calloc(RADIO_MAX_STATIONS, sizeof(*parsed)) : NULL;
+	int raw = 0;
+	int count = 0;
 	if (terms) {
-		sort_terms(kind, terms, count);
+		count = parse_terms(body, browse, terms, RADIO_MAX_TERMS);
+		sort_terms(browse, terms, count);
+	} else if (parsed) {
+		count = parse_stations(body, parsed, RADIO_MAX_STATIONS, &raw);
 	}
 
 	pthread_mutex_lock(&job_lock);
-	result_term_count = count;
-	result_station_count = 0;
-	if (terms) {
-		memcpy(result_terms, terms, sizeof(*terms) * (size_t)count);
+	if (pending_kind == JOB_NONE) {
+		result_term_count = terms ? count : 0;
+		result_station_count = parsed ? count : 0;
+		result_raw_count = raw;
+		if (terms) {
+			memcpy(result_terms, terms, sizeof(*terms) * (size_t)count);
+		} else if (parsed) {
+			memcpy(result_stations, parsed, sizeof(*parsed) * (size_t)count);
+		}
+		job_state = terms || parsed ? RADIO_JOB_OK : RADIO_JOB_FAILED;
+		job_serial++;
 	}
-	job_state = terms ? RADIO_JOB_OK : RADIO_JOB_FAILED;
-	job_serial++;
 	pthread_mutex_unlock(&job_lock);
 
 	free(terms);
+	free(parsed);
 }
 
-// Hands the parsed result over and wakes the page. Shared by the two jobs
-// that produce stations.
-static void publish_stations(char *body) {
-	radio_station_t *parsed = body ? calloc(RADIO_MAX_STATIONS, sizeof(*parsed)) : NULL;
-	int raw = 0;
-	int count = parsed ? parse_stations(body, parsed, RADIO_MAX_STATIONS, &raw) : 0;
-	free(body);
-
-	pthread_mutex_lock(&job_lock);
-	result_raw_count = raw;
-	result_station_count = count;
-	result_term_count = 0;
-	if (parsed) {
-		memcpy(result_stations, parsed, sizeof(*parsed) * (size_t)count);
+// The answer to `path`: what the card has kept, at once, and asked for again only
+// when it is old -- for the next time, not under the eyes of whoever is reading
+// it. `other` is the same question put another way, for servers that refused the
+// first: the two are different code on the server. When none of them answered at
+// all it is not asked, being the same silence twice over.
+static void run_job(job_kind_t kind, radio_browse_t browse, const char *path, const char *other, bool keep) {
+	bool fresh = false;
+	char *body = keep ? radiodir_kept(path, &fresh) : NULL;
+	bool shown = body != NULL;
+	if (shown) {
+		publish(kind, browse, body);
+		free(body);
+		body = NULL;
+		if (fresh) {
+			return;
+		}
 	}
-	job_state = parsed ? RADIO_JOB_OK : RADIO_JOB_FAILED;
-	job_serial++;
-	pthread_mutex_unlock(&job_lock);
 
-	free(parsed);
+	radiodir_result_t result = radiodir_get(path, job_dropped, &body);
+	if (result == RADIODIR_REFUSED && other && !shown) {
+		fprintf(stderr, "radio: %s was refused; trying %s\n", path, other);
+		result = radiodir_get(other, job_dropped, &body);
+	}
+	if (!shown && result != RADIODIR_DROPPED) {
+		publish(kind, browse, body);
+	}
+	if (body && keep) {
+		radiodir_keep(path, body);
+	}
+	free(body);
 }
 
 static void run_search_job(const char *text, int offset) {
@@ -607,23 +570,19 @@ static void run_search_job(const char *text, int offset) {
 
 	// `name` (not nameExact): the user is typing part of a station's name,
 	// which is exactly the case the loose form is for.
-	char path[1400];
+	//
 	// No hidebroken: it defaults to false, and the directory's own website does
 	// not set it either. It drops every station whose last automated check
 	// failed, which is a large share of ones that play perfectly well.
+	char path[1400], other[1400];
 	snprintf(path, sizeof(path),
 			 "/json/stations/search?name=%s"
 			 "&order=clickcount&reverse=true&limit=%d&offset=%d",
 			 encoded, RADIO_PAGE_SIZE, offset);
-
-	char *body = api_get(path);
-	if (!body) {
-		snprintf(path, sizeof(path),
-				 "/json/stations/byname/%s?order=clickcount&reverse=true&limit=%d&offset=%d",
-				 encoded, RADIO_PAGE_SIZE, offset);
-		body = api_get(path);
-	}
-	publish_stations(body);
+	snprintf(other, sizeof(other),
+			 "/json/stations/byname/%s?order=clickcount&reverse=true&limit=%d&offset=%d",
+			 encoded, RADIO_PAGE_SIZE, offset);
+	run_job(JOB_SEARCH, RADIO_BROWSE_LANGUAGES, path, other, false);
 }
 
 static void run_stations_job(radio_browse_t browse, const char *value, int offset) {
@@ -633,47 +592,36 @@ static void run_stations_job(radio_browse_t browse, const char *value, int offse
 	// Every browse goes through /search rather than the by-language/by-tag
 	// paths, because only /search takes the exact-match flag as a parameter.
 	const char *field = "language";
+	const char *simple = "bylanguageexact";
 	if (browse == RADIO_BROWSE_COUNTRIES) {
 		field = "country";
+		simple = "bycountryexact";
 	} else if (browse == RADIO_BROWSE_GENRES) {
 		field = "tag";
+		simple = "bytagexact";
 	}
 
 	// Two parameters, not one. `<field>Exact` is a BOOLEAN saying how `<field>`
 	// is to be matched; it does not carry the value. The value goes in
 	// `<field>`, and the flag asks for an exact match rather than a substring
 	// -- without it "tag=rock" also drags in "punk rock" and "rockabilly".
-	char path[1400];
+	char path[1400], other[1400];
 	snprintf(path, sizeof(path),
 			 "/json/stations/search?%s=%s&%sExact=true"
 			 "&order=clickcount&reverse=true&limit=%d&offset=%d",
 			 field, encoded, field, RADIO_PAGE_SIZE, offset);
-
-	char *body = api_get(path);
-
-	if (!body) {
-		// The by-<field>exact paths, as a second chance. /search and these are
-		// different code paths on the server, so a mirror that is unhappy with
-		// one may well answer the other.
-		const char *simple = "bylanguageexact";
-		if (browse == RADIO_BROWSE_COUNTRIES) {
-			simple = "bycountryexact";
-		} else if (browse == RADIO_BROWSE_GENRES) {
-			simple = "bytagexact";
-		}
-		snprintf(path, sizeof(path),
-				 "/json/stations/%s/%s?order=clickcount&reverse=true&limit=%d&offset=%d",
-				 simple, encoded, RADIO_PAGE_SIZE, offset);
-		fprintf(stderr, "radio: the search endpoint did not answer; trying /%s\n", simple);
-		body = api_get(path);
-	}
-
-	publish_stations(body);
+	snprintf(other, sizeof(other),
+			 "/json/stations/%s/%s?order=clickcount&reverse=true&limit=%d&offset=%d",
+			 simple, encoded, RADIO_PAGE_SIZE, offset);
+	// The first page only: the rest of a list is asked for by scrolling to it.
+	run_job(JOB_STATIONS, browse, path, other, offset == 0);
 }
 
 static void *worker_main(void *arg) {
 	(void)arg;
-	thread_be_background("radio directory");
+	// Not a background thread: somebody is looking at the spinner, and on one core
+	// the spinner itself is enough to keep an idle-class thread from its turn.
+	thread_be_low_priority("radio directory");
 
 	for (;;) {
 		pthread_mutex_lock(&job_lock);
@@ -690,7 +638,7 @@ static void *worker_main(void *arg) {
 		pthread_mutex_unlock(&job_lock);
 
 		if (kind == JOB_TERMS) {
-			run_terms_job(browse);
+			run_job(kind, browse, terms_path(browse), NULL, true);
 		} else if (kind == JOB_SEARCH) {
 			run_search_job(value, offset);
 		} else {
@@ -876,6 +824,7 @@ bool radio_store_open(const char *sd_root) {
 	snprintf(store_path, sizeof(store_path), "%s", path);
 	file_identity_read(path, &store_identity);
 
+	radiodir_set_root(sd_root);
 	printf("radio: %s open\n", path);
 	pthread_mutex_unlock(&store_lock);
 	return true;
@@ -900,6 +849,7 @@ void radio_store_reopen_if_replaced(void) {
 }
 
 void radio_store_close(void) {
+	radiodir_set_root(NULL);
 	pthread_mutex_lock(&store_lock);
 	if (store) {
 		sqlite3_close(store);
@@ -2990,12 +2940,12 @@ done:
 
 // The click counter, on a thread of its own. It must not run on the playing
 // thread: the answer is of no interest -- the resolved address is already in
-// hand -- and with no network the three mirrors are tried in turn, which would
-// sit in front of the audio for the length of three timeouts.
+// hand -- and with no network it would sit in front of the audio for the length
+// of the directory's timeouts.
 static void *click_main(void *arg) {
 	char *path = arg;
 	thread_be_background("radio click");
-	free(api_get(path));
+	radiodir_tell(path);
 	free(path);
 	return NULL;
 }

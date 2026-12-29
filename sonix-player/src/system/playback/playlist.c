@@ -1488,6 +1488,28 @@ bool playlist_remove(const int *indices, int count) {
 	return ok;
 }
 
+bool playlist_remove_path(const char *path) {
+	if (!path || !path[0] || !order || entry_count == 0) {
+		return false;
+	}
+	refresh_stale_source();
+	uint8_t *gone = entry_count ? calloc(entry_count, 1) : NULL;
+	if (!gone) {
+		return false;
+	}
+	bool any = false;
+	for (size_t s = 0; s < entry_count; s++) {
+		size_t entry = order[s];
+		if (s != pos && entry >= ix_count && strcmp(entry_path(entry), path) == 0) {
+			gone[entry] = 1;
+			any = true;
+		}
+	}
+	bool ok = any && rebuild_without(gone);
+	free(gone);
+	return ok;
+}
+
 bool playlist_clear_upcoming(void) {
 	refresh_stale_source();
 	if (!order || entry_count == 0 || pos + 1 >= entry_count) {

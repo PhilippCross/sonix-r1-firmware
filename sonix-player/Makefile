@@ -597,6 +597,11 @@ test-ui:
 	SONIX_UI_TEST_FADE=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/fade
 	SONIX_UI_TEST_HOME=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/home
 	SONIX_UI_TEST_SETTINGS=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/settings
+	SONIX_UI_TEST_LANGUAGE_CHANGE=Deutsch bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/language
+	SONIX_UI_TEST_DELETE_TRACK=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/delete-track
+	SONIX_UI_TEST_SAVE_LIST=yandex bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/save-list-yandex
+	SONIX_UI_TEST_SAVE_LIST=zvuk bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/save-list-zvuk
+	SONIX_UI_TEST_RADIO=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/radio
 	SONIX_UI_TEST_BOOK_PLACES=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/book-places
 	SONIX_UI_TEST_SEARCH_EXIT=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/search-exit
 	SONIX_UI_TEST_SEARCH_TITLES=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/search-titles

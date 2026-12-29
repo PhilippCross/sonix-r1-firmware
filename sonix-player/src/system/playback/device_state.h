@@ -247,6 +247,12 @@ bool device_state_peek(int step, char *out_path, size_t out_size);
 bool device_state_peek_auto(char *out_path, size_t out_size);
 bool device_state_prev(char *out_path, size_t out_size);
 
+// The loaded track is about to be deleted from the card: playback lets go of its
+// file, and it leaves the queue. What "next" would play comes up -- playing if the
+// track was, paused if it was not. False when the queue held nothing else:
+// nothing is loaded then. GUI thread.
+bool device_state_leave_track(void);
+
 // Returns true exactly once after the current track finished playing on its
 // own (not from a user stop), so the caller can auto-advance the queue.
 bool device_state_take_completion(void);

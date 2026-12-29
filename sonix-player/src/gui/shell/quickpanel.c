@@ -307,7 +307,9 @@ static void dim_update(void) {
 	if (!dim || !panel) {
 		return;
 	}
-	int bottom = lv_obj_get_y(panel) + (int)lv_obj_get_style_height(panel, LV_PART_MAIN);
+	// Where the card was just put: lv_obj_get_y() says where it was last laid out,
+	// a frame behind, and left a bright strip under a card moving up.
+	int bottom = (int)lv_obj_get_style_y(panel, LV_PART_MAIN) + (int)lv_obj_get_style_height(panel, LV_PART_MAIN);
 	if (bottom >= dim_screen_h) {
 		lv_obj_set_hidden(dim, true);
 		return;
@@ -628,13 +630,18 @@ void quickpanel_drag_end(void) {
 
 static void veil_clicked_cb(lv_event_t *e) {
 	(void)e;
-	quickpanel_close();
+	if (!press_dragged) { // the end of a swipe that has already decided
+		quickpanel_close();
+	}
 }
 
 // The upward half of the gesture: a drag up anywhere on the card carries it
 // back out, following the finger. With buttons past the eighth, a drag down
 // stretches the card instead, and a drag up on a stretched card folds it before
 // anything carries the card away.
+//
+// A drag up on the page beside or under the card takes it away as well, and
+// whole, however far it is stretched: as a tap there does.
 static void panel_drag_cb(lv_event_t *e) {
 	static lv_point_t start;
 	static bool tracking;
@@ -667,9 +674,10 @@ static void panel_drag_cb(lv_event_t *e) {
 
 	if (code == LV_EVENT_PRESSING) {
 		if (engaged == DRAG_NONE) {
+			bool on_card = lv_event_get_current_target(e) == panel;
 			if (dy <= -8) {
-				engaged = expand_h > 0 ? DRAG_CARD : DRAG_SHEET;
-			} else if (dy >= 8 && expand_full > 0 && expand_h < expand_full) {
+				engaged = on_card && expand_h > 0 ? DRAG_CARD : DRAG_SHEET;
+			} else if (on_card && dy >= 8 && expand_full > 0 && expand_h < expand_full) {
 				engaged = DRAG_CARD;
 			} else {
 				return; // not a drag yet, or a drag down with nothing to uncover
@@ -1888,6 +1896,10 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_set_clickable(veil, true);
 	lv_obj_set_hidden(veil, true);
 	lv_obj_add_event_cb(veil, veil_clicked_cb, LV_EVENT_CLICKED, NULL);
+	static const lv_event_code_t DRAG[] = {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST};
+	for (size_t i = 0; i < sizeof(DRAG) / sizeof(DRAG[0]); i++) {
+		lv_obj_add_event_cb(veil, panel_drag_cb, DRAG[i], NULL);
+	}
 
 	// The darkening, built before the card so that the card draws over it (see
 	// dim_update). Nothing about it is laid out: the card's edge places it, and a

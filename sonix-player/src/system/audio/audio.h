@@ -125,6 +125,9 @@ void audio_resume();
 
 void audio_stop();
 
+// The same, and nothing is loaded any more: its file is going from the card.
+void audio_unload(void);
+
 audio_status_t audio_get_status(void);
 
 // Returns true exactly once if the current track reached its end on its own

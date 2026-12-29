@@ -35,7 +35,9 @@
 
 #define YANDEXSAVED_FILE ".local/yandex-saved.tsv"
 // The folder in the music library the saves go into (yandexdl.h).
-#define YANDEXSAVED_FOLDER "Yandex Music"
+#define YANDEXSAVED_FOLDER "yandex"
+// And where they went up to 1.5.5: what is there stays there, and is known.
+#define YANDEXSAVED_FOLDER_OLD "Yandex Music"
 
 // The card, as the provider registry hands it. A different root forgets the
 // loaded index (the next call reads the new card's).
@@ -67,7 +69,7 @@ int yandexsaved_albums(yandex_album_t *out, int max);
 int yandexsaved_tracks(const char *album_id, yandex_track_t *out, int max);
 
 // Deletes the saved file of the track (with a 1.2.4 ".tags" sidecar), its
-// entry, and the folders it leaves empty up to "Yandex Music" -- the album's
+// entry, and the folders it leaves empty up to "yandex" -- the album's
 // cover.jpg goes with the last track. True when the track is no longer saved.
 bool yandexsaved_delete(const char *track_id);
 // The same for every saved track of the album; returns how many went.

@@ -873,6 +873,7 @@ static bool returning_place;
 static unsigned list_restore_generation;
 
 static void show_list(const list_step_t *step);
+static void save_list_refresh(void);
 static void ensure_list(void);
 
 static void fill_list_count(int count) {
@@ -1031,6 +1032,7 @@ static void show_list(const list_step_t *step) {
 		switch_screen(list_screen);
 	}
 	list_generation++;
+	save_list_refresh(); // away until the list is here
 	list_restore_pending = step->anchor.valid;
 	list_restore_generation = list_generation;
 	if (step->kind == JOB_SAVED || step->kind == JOB_SAVED_ALBUM) {
@@ -1083,6 +1085,7 @@ static void fill_list(void) {
 	fill_list_count(count);
 	lv_obj_set_hidden(list_message, true);
 	update_album_bar();
+	save_list_refresh();
 	if (count == 0 && shown && shown->error[0] && shown->error_class != STREAM_ERR_NONE) {
 		lv_obj_set_hidden(album_bar, true);
 		lv_obj_set_hidden(artist_bar, true);
@@ -1683,6 +1686,57 @@ static void wave_tune_cb(lv_event_t *e) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// the whole list to the card
+// ---------------------------------------------------------------------------
+
+static lv_obj_t *save_list_btn; // in the header, left of the queue's
+static zvuklist_t *save_list_asked;
+
+static bool save_list_offered(void) {
+	return (list_kind == JOB_LIKED || list_kind == JOB_PLAYLIST) && shown && shown->generation == list_generation && shown->list && zvuklist_count(shown->list) > 0 && !zvuklist_is_episodes(shown->list);
+}
+
+// Only on the lists made of tracks; lit while its tracks are being saved.
+static void save_list_refresh(void) {
+	bool offered = save_list_offered();
+	lv_obj_set_hidden(save_list_btn, !offered);
+	settingsrow_title_corner_slots(list_title, page_cfg, offered ? 2 : 1);
+	svcui_header_button_light(save_list_btn, offered && zvukdl_list_active(list_current.title));
+}
+
+static void save_list_forget(void *user) {
+	(void)user;
+	zvuklist_free(save_list_asked);
+	save_list_asked = NULL;
+}
+
+static void save_list_confirmed(void *user) {
+	if (!zvukdl_list(save_list_asked, list_current.title)) {
+		toast_error(tr("zvuk_save_refused"));
+	}
+	save_list_forget(user);
+	save_list_refresh();
+}
+
+static void save_list_stop(void *user) {
+	zvukdl_cancel_all();
+	save_list_forget(user);
+}
+
+static void save_list_cb(lv_event_t *e) {
+	(void)e;
+	if (switcher_back_drag_active() || !save_list_offered()) {
+		return;
+	}
+	char folder[400];
+	zvukdl_list_folder(list_current.title, folder, sizeof(folder));
+	bool saving = zvukdl_list_active(list_current.title);
+	save_list_forget(NULL);
+	save_list_asked = zvuklist_ref(shown->list);
+	svcui_save_list_ask(folder, zvuklist_count(shown->list), saving, saving ? save_list_stop : save_list_confirmed, save_list_forget);
+}
+
 static void build_list_page(gui_config_t *cfg) {
 	list_screen = lv_obj_create(NULL);
 	switcher_browse_bind("zvuk", list_screen, zvuk_screen);
@@ -1690,6 +1744,8 @@ static void build_list_page(gui_config_t *cfg) {
 	list_title = settingsrow_title(list_screen, cfg, "");
 	settingsrow_title_corner_slots(list_title, cfg, 1);
 	trackmenu_queue_button(list_screen, cfg, 0);
+	save_list_btn = svcui_header_button(list_screen, cfg, 1, &icon_download, save_list_cb, NULL);
+	lv_obj_set_hidden(save_list_btn, true);
 	int top = settingsrow_content_top(cfg);
 
 	album_bar = svcui_bar(list_screen);
@@ -1911,6 +1967,7 @@ static void save_note_async(void *user) {
 		break;
 	}
 	save_status_refresh();
+	save_list_refresh();
 	free(note);
 }
 

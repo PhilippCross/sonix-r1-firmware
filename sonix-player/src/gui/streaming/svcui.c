@@ -14,6 +14,7 @@
 #include "src/gui/shell/sx_card.h"
 #include "src/gui/shell/sx_frame.h"
 #include "src/gui/shell/sx_palette.h"
+#include "src/gui/shell/sx_sheet.h"
 #include "src/gui/shell/sx_styles.h"
 #include "src/gui/shell/sx_toast.h"
 #include "src/gui/shell/sx_tokens.h"
@@ -65,6 +66,27 @@ lv_obj_t *svcui_header_button(lv_obj_t *screen, gui_config_t *cfg, int slot, con
 		lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, user);
 	}
 	return button;
+}
+
+void svcui_header_button_light(lv_obj_t *button, bool on) {
+	lv_obj_t *icon = lv_obj_get_child(button, 0);
+	lv_obj_remove_style(icon, &sx_style_icon_accent, 0);
+	if (on) {
+		lv_obj_add_style(icon, &sx_style_icon_accent, 0);
+	}
+}
+
+void svcui_save_list_ask(const char *folder, int count, bool saving, void (*yes)(void *), void (*no)(void *)) {
+	char note[420];
+	lv_snprintf(note, sizeof(note), tr("svc_save_list_note"), count, folder);
+	sx_sheet_open(&(sx_sheet_t){
+		.title = tr(saving ? "downloads_stop_saving_question" : "svc_save_list_question"),
+		.subtitle = saving ? tr("downloads_stop_saving_note") : note,
+		.cancel_label = tr("cancel"),
+		.action_label = tr(saving ? "downloads_stop" : "svc_save_list"),
+		.on_action = yes,
+		.on_dismiss = no,
+	});
 }
 
 lv_obj_t *svcui_group(lv_obj_t *parent, const char *text) {

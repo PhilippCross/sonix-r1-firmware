@@ -4,6 +4,7 @@
 
 #include "src/gui/shell/sx_palette.h"
 #include "src/gui/shell/theme.h"
+#include "src/system/core/lang.h"
 
 lv_style_t sx_style_page;
 lv_style_t sx_style_panel;
@@ -202,6 +203,8 @@ void sx_set_text(lv_obj_t *label, const char *text) {
 	const char *now = lv_label_get_text(label);
 	if (!now || strcmp(now, text) != 0) {
 		lv_label_set_text(label, text);
+	} else {
+		lang_label_keep(label, text);
 	}
 }
 

@@ -24,6 +24,13 @@
 // to its left. The same 56 px target and spacing as the Music page's.
 lv_obj_t *svcui_header_button(lv_obj_t *screen, gui_config_t *cfg, int slot, const lv_image_dsc_t *glyph, lv_event_cb_t cb, void *user);
 
+// Such a button lit (in the accent) while what it starts is going on.
+void svcui_header_button_light(lv_obj_t *button, bool on);
+// Asks before the `count` tracks of a list are saved into `folder` on the card -- or,
+// when they are being saved, before that is stopped. `no` when the question ends
+// without a yes.
+void svcui_save_list_ask(const char *folder, int count, bool saving, void (*yes)(void *), void (*no)(void *));
+
 // The handoff's group heading -- "FAVOURITES · 3" -- as a line in a column of
 // cards (a list draws its own, svclist.h). Mono caps in the secondary colour.
 lv_obj_t *svcui_group(lv_obj_t *parent, const char *text);

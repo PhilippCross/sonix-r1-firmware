@@ -81,6 +81,15 @@ void lang_display_name(const char *name, char *out, size_t size);
 // screen -- every page is built once at startup, so without that a switch
 // would only show through on pages built afterwards. Returns false when the
 // file could not be read, in which case nothing changed.
+//
+// What the display does not hold in one piece -- a name cut to fit its tile, a
+// heading in capitals -- is not re-labelled here: keep the tag, and call
+// fonts_refit() after the change.
 bool lang_set(const char *name);
+
+// Notes on a label that already says `text` which line of the language file that
+// is, when `text` comes from tr(). lv_label_set_text() does it by itself.
+struct _lv_obj_t;
+void lang_label_keep(struct _lv_obj_t *label, const char *text);
 
 #endif /* LANG_H */

@@ -3,12 +3,14 @@
 #include "src/gui/shell/artview.h"
 #include "src/gui/streaming/svcui.h"
 
+#include <errno.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/library/browser.h"
@@ -56,6 +58,10 @@
 #include "src/system/remote/dlna.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/provider.h"
+#include "src/system/streaming/yandexsaved.h"
+#ifdef SONIX_ZVUK
+#include "src/system/streaming/zvukdl.h"
+#endif
 
 lv_obj_t *queue_screen;
 lv_obj_t *details_screen;
@@ -1832,6 +1838,102 @@ void trackmenu_details_open(const char *path) {
 	switcher_set_player_return(NULL);
 }
 
+// "Delete the track": the file off the card, the last item of the menu. Not for
+// what is no file of the user's own -- a station, a stream and its cache, an
+// episode, a book (its pages have their own ways to be rid of them) -- and not for
+// a track of a cue sheet, whose file holds the others too.
+static char delete_path[512];
+
+static bool deletable(const device_state_t *state) {
+	const char *path = state->current_file;
+	const char *root = playlist_card_root();
+	size_t len = root ? strlen(root) : 0;
+	if (state->live || !len || strncmp(path, root, len) != 0 || path[len] != '/' || strstr(path, "?track=")) {
+		return false;
+	}
+	if (audiobook_is_playing() || podcastcache_is_episode(path) || stream_provider_for_path(path) || dlna_owns_playback()) {
+		return false;
+	}
+	struct stat st;
+	return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static void delete_confirmed(void *user) {
+	(void)user;
+	// A card that takes no writes is found out before the music moves on.
+	char folder[sizeof(delete_path)];
+	snprintf(folder, sizeof(folder), "%s", delete_path);
+	char *slash = strrchr(folder, '/');
+	if (slash) {
+		*slash = '\0';
+	}
+	if (!slash || access(folder, W_OK) != 0) {
+		toast_error("files_could_not_delete_it");
+		return;
+	}
+
+	// The question may have stood while the music went on: the track it named goes,
+	// whatever is playing by now.
+	device_state_t state;
+	device_state_get(&state);
+	bool left = true;
+	if (!state.live && strcmp(state.current_file, delete_path) == 0) {
+		left = device_state_leave_track();
+	} else {
+		playlist_remove_path(delete_path);
+	}
+	bool ok = unlink(delete_path) == 0 || errno == ENOENT;
+	if (ok) {
+		const char *gone[] = {delete_path};
+		library_forget_deleted(gone, 1);
+		// What a service's page knows as "on the card" is so no longer: asked for its
+		// file, the index sees that it is gone.
+		char beside[sizeof(delete_path) + 8], id[64];
+		snprintf(beside, sizeof(beside), "%s.tags", delete_path);
+		unlink(beside);
+		if (yandexsaved_track_for_path(delete_path, id, sizeof(id), NULL, 0)) {
+			yandexsaved_local(id, beside, sizeof(beside));
+		}
+#ifdef SONIX_ZVUK
+		if (zvukdl_track_for_path(delete_path, id, sizeof(id), NULL, 0)) {
+			zvukdl_local(id, beside, sizeof(beside));
+		}
+#endif
+	} else {
+		fprintf(stderr, "trackmenu: cannot delete %s: %s\n", delete_path, strerror(errno));
+	}
+
+	device_state_queue_changed();
+	player_queue_changed();
+	player_refresh_now_playing();
+	if (!left) {
+		player_sheet_close(true); // nothing is loaded: there is no player to show
+	}
+	medialist_refresh_visible(); // the list the player stands over
+	browser_file_deleted(delete_path);
+	if (ok) {
+		toast_success("medialist_track_deleted");
+	} else {
+		toast_error("files_could_not_delete_it");
+	}
+}
+
+static void delete_cb(void *user) {
+	(void)user;
+	device_state_t state;
+	device_state_get(&state);
+	if (!deletable(&state)) {
+		return;
+	}
+	snprintf(delete_path, sizeof(delete_path), "%s", state.current_file);
+	const char *slash = strrchr(delete_path, '/');
+	const char *artist = metadata_shown_artist(&state.metadata);
+	char name[256], message[512];
+	snprintf(name, sizeof(name), "%.120s%s%.120s", state.metadata.title[0] ? state.metadata.title : slash + 1, artist[0] ? " \xE2\x80\x94 " : "", artist);
+	snprintf(message, sizeof(message), tr("trackmenu_delete_note"), name);
+	confirm_show("trackmenu_delete_question", message, "delete", delete_confirmed, NULL);
+}
+
 void trackmenu_open(lv_obj_t *anchor) {
 	(void)anchor; // the sheet comes up from the bottom, wherever the button is
 
@@ -1882,6 +1984,9 @@ void trackmenu_open(lv_obj_t *anchor) {
 		items[n++] = (sx_sheet_item_t){tr("details"), &npicon_details, false, false, open_details_cb, NULL};
 	}
 	items[n++] = (sx_sheet_item_t){tr("settings"), &npicon_settings, false, false, open_settings_cb, NULL};
+	if (!ext && deletable(&state)) {
+		items[n++] = (sx_sheet_item_t){tr("trackmenu_delete"), &icon_trash, false, true, delete_cb, NULL};
+	}
 
 	sx_sheet_menu(loaded ? title : tr("trackmenu_queue"), loaded ? sub : NULL, items, n);
 }

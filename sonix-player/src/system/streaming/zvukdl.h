@@ -5,12 +5,18 @@
 #include <stddef.h>
 
 #include "src/system/streaming/zvuk.h"
+#include "src/system/streaming/zvuklist.h"
 
 // Zvuk tracks saved for good into the music library ("Saved on the card"), and
 // the index of what is saved -- yandexdl.h and yandexsaved.h for Zvuk, in one
 // module:
 //
-//   <music>/Zvuk/<Album artist>/<Album (Year)>/<NN - Title>.<flac|mp3>
+//   <music>/zvuk/<Artist - Title>.<flac|mp3>              a track by itself
+//   <music>/zvuk/<Playlist>/<Artist - Title>.<flac|mp3>   a list (streamsave.h)
+//   <music>/zvuk/<Album artist>/<Album (Year)>/<NN - Title>.<flac|mp3>   an album
+//
+// (Up to 1.5.5 it was spelled "Zvuk", the same folder to the card, and a single track
+// went to its album's folder.)
 //
 // <music> is the first of the library scan's folders, else "Music". The file
 // is the best the quality setting gets (FLAC unwrapped from its MP4), tagged
@@ -30,11 +36,16 @@
 // Thread contract: any thread; one mutex inside. The listener runs on the
 // worker (the receiver bounces it with gui_post()).
 
-#define ZVUKDL_FOLDER "Zvuk"
+#define ZVUKDL_FOLDER "zvuk"
 #define ZVUKDL_INDEX ".local/zvuk-saved.tsv"
 
 bool zvukdl_track(const zvuk_track_t *track);
 bool zvukdl_album(const char *album_id, const char *title);
+// Every track of `list` into a folder called `title`: see yandexdl_list and the two
+// after it.
+bool zvukdl_list(zvuklist_t *list, const char *title);
+void zvukdl_list_folder(const char *title, char *out, size_t size);
+bool zvukdl_list_active(const char *title);
 // Complete book in the configured Audiobooks folder; never Music's index.
 bool zvukdl_book(const char *book_id, const char *title);
 bool zvukdl_local_book(const char *book_id, char *out, size_t size);

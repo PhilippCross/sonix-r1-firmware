@@ -126,6 +126,9 @@ void http_forget_outcome(void) {
 // The ceiling on this thread's API timeouts; see http_set_thread_timeout_cap().
 static __thread int timeout_cap;
 static __thread size_t body_cap;
+static __thread int *answering;
+
+void http_set_thread_answering(int *flag) { answering = flag; }
 
 void http_set_thread_body_cap(size_t bytes) { body_cap = bytes; }
 
@@ -468,6 +471,9 @@ static int read_headers(conn_t *c, char *headers, size_t headers_size, char *bod
 		return -1;
 	}
 	outcome.status = atoi(space + 1);
+	if (answering && outcome.status == 200) {
+		__atomic_store_n(answering, 1, __ATOMIC_RELAXED);
+	}
 	return outcome.status;
 }
 

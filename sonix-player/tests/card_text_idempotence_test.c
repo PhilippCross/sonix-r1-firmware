@@ -43,6 +43,7 @@ void __wrap_lv_label_set_text(lv_obj_t *o,const char *text) {texts++;__real_lv_l
 void __wrap_lv_obj_add_style(lv_obj_t *o,lv_style_t *s,lv_style_selector_t p) {styles++;__real_lv_obj_add_style(o,s,p);}
 void __wrap_lv_obj_remove_style(lv_obj_t *o,lv_style_t *s,lv_style_selector_t p) {styles++;__real_lv_obj_remove_style(o,s,p);}
 lv_result_t __wrap_lv_obj_invalidate(const lv_obj_t *o) {invalidations++;return __real_lv_obj_invalidate(o);}
+void lang_label_keep(lv_obj_t *label,const char *text) {(void)label;(void)text;}
 #include "actual_functions.inc"
 static void flush(lv_display_t *display,const lv_area_t *area,uint8_t *pixels) {(void)area;(void)pixels;lv_display_flush_ready(display);}
 static void settle(void) {lv_obj_update_layout(lv_screen_active());lv_refr_now(NULL);}

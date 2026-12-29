@@ -129,7 +129,7 @@ Looked for at start-up, when a card is mounted, and every time the Zvuk page ope
 | empty, oversize, nothing token-like | renamed `.bad` | «… пустой или слишком большой: переименован в .bad» / «В zvuk_token.txt нет токена» |
 
 Expired in use (401/403 on any call) → signed out, «Токен Звука истёк — положите новый
-zvuk_token.txt на карту»; tracks saved on the card (Music/Zvuk/…) keep playing. Factory reset deletes
+zvuk_token.txt на карту»; tracks saved on the card (Music/zvuk/…, before 1.5.6 Music/Zvuk/…) keep playing. Factory reset deletes
 `/usr/data/zvuk_session.ini`.
 
 ## subsonic.txt (same mechanism)

@@ -1,3 +1,4 @@
+#define _GNU_SOURCE 1 // strcasestr
 #include "yandexsaved.h"
 
 #include <dirent.h>
@@ -10,6 +11,8 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "src/system/streaming/streamsave.h"
 
 // See yandexsaved.h.
 
@@ -306,6 +309,9 @@ bool yandexsaved_local(const char *track_id, char *out, size_t size) {
 	return ok;
 }
 
+// A path the saves go to: in the service's folder, of today or up to 1.5.5.
+static bool in_folder(const char *path) { return path && (strcasestr(path, "/" YANDEXSAVED_FOLDER "/") || strstr(path, "/" YANDEXSAVED_FOLDER_OLD "/")); }
+
 bool yandexsaved_track_for_path(const char *path, char *id, size_t id_size, char *album_id, size_t album_size) {
 	if (id && id_size) {
 		id[0] = '\0';
@@ -313,9 +319,9 @@ bool yandexsaved_track_for_path(const char *path, char *id, size_t id_size, char
 	if (album_id && album_size) {
 		album_id[0] = '\0';
 	}
-	// Every saved file is under ".../Yandex Music/": anything else is not
+	// Every saved file is under the service's folder: anything else is not
 	// worth the lock.
-	if (!path || !strstr(path, "/" YANDEXSAVED_FOLDER "/")) {
+	if (!in_folder(path)) {
 		return false;
 	}
 	pthread_mutex_lock(&lock);
@@ -432,7 +438,7 @@ int yandexsaved_tracks(const char *album_id, yandex_track_t *out, int max) {
 // deleting
 // ---------------------------------------------------------------------------
 
-// Whether the folder holds nothing but (at most) a cover.jpg.
+// Whether the folder holds nothing but (at most) a cover.jpg and the order of a list.
 static bool only_cover_left(const char *folder) {
 	DIR *d = opendir(folder);
 	if (!d) {
@@ -442,7 +448,7 @@ static bool only_cover_left(const char *folder) {
 	struct dirent *de;
 	while (only && (de = readdir(d)) != NULL) {
 		const char *name = de->d_name;
-		if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || strcasecmp(name, "cover.jpg") == 0) {
+		if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || strcasecmp(name, "cover.jpg") == 0 || streamsave_order_is(folder, name)) {
 			continue;
 		}
 		only = false;
@@ -452,7 +458,7 @@ static bool only_cover_left(const char *folder) {
 }
 
 // The album folder, then the artist's, while they are empty -- never above
-// "Yandex Music", which is left even when empty (it is where saves go).
+// "yandex" or, of old, "Yandex Music": where saves go.
 static void prune_folders(const char *file) {
 	char folder[1024];
 	snprintf(folder, sizeof(folder), "%s", file);
@@ -463,13 +469,14 @@ static void prune_folders(const char *file) {
 		}
 		*slash = '\0';
 		const char *name = strrchr(folder, '/');
-		if (!name || strcmp(name + 1, YANDEXSAVED_FOLDER) == 0) {
+		if (!name || strcasecmp(name + 1, YANDEXSAVED_FOLDER) == 0 || strcmp(name + 1, YANDEXSAVED_FOLDER_OLD) == 0) {
 			return;
 		}
 		if (up == 0 && only_cover_left(folder)) {
 			char cover[1100];
 			snprintf(cover, sizeof(cover), "%s/cover.jpg", folder);
 			remove(cover);
+			streamsave_order_remove(folder);
 		}
 		if (rmdir(folder) != 0) {
 			return;
@@ -554,7 +561,7 @@ void yandexsaved_claim(const char *const *paths, int count) {
 }
 
 bool yandexsaved_claimed(const char *path) {
-	if (!path || !strstr(path, "/" YANDEXSAVED_FOLDER "/")) {
+	if (!in_folder(path)) {
 		return false;
 	}
 	uint32_t h = path_hash(path);

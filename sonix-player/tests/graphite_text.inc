@@ -150,6 +150,21 @@ static const struct {
 	void (*open)(void);
 } text_pages[] = {TEXT_PAGES(TEXT_ENTRY)};
 
+// Something in every list, and a track loaded; false while the library is read.
+static bool text_prepare(void) {
+	if (library_scan_running())
+		return false;
+	char root[512];
+	snprintf(root, sizeof(root), "%s/Audiobooks", getenv("SONIX_SD_ROOT"));
+	assert(audiobookdb_scan_start(root));
+	assert(library_history_record_at(library_database_epoch(), getenv("SONIX_UI_TEST_TRACK"), "Time", "Pink Floyd", 1) > 0);
+	const char *paths[2] = {getenv("SONIX_UI_TEST_NEXT"), getenv("SONIX_UI_TEST_TRACK")};
+	playlist_set_mode(PLAYBACK_MODE_NORMAL);
+	device_state_play_list(paths, 2, 0);
+	player_refresh_now_playing();
+	return true;
+}
+
 static void text_states(lv_timer_t *timer) {
 	static int step, page = -1, waiting;
 	const int count = (int)(sizeof(text_pages) / sizeof(text_pages[0]));
@@ -158,20 +173,10 @@ static void text_states(lv_timer_t *timer) {
 		hc_setup(timer);
 		step++;
 		return;
-	case 1: {
-		if (library_scan_running())
-			return;
-		char root[512];
-		snprintf(root, sizeof(root), "%s/Audiobooks", getenv("SONIX_SD_ROOT"));
-		assert(audiobookdb_scan_start(root));
-		assert(library_history_record_at(library_database_epoch(), getenv("SONIX_UI_TEST_TRACK"), "Time", "Pink Floyd", 1) > 0);
-		const char *paths[2] = {getenv("SONIX_UI_TEST_NEXT"), getenv("SONIX_UI_TEST_TRACK")};
-		playlist_set_mode(PLAYBACK_MODE_NORMAL);
-		device_state_play_list(paths, 2, 0);
-		player_refresh_now_playing();
-		step++;
+	case 1:
+		if (text_prepare())
+			step++;
 		return;
-	}
 	case 2:
 		if (audiobookdb_scan_running() && waiting++ < 40)
 			return;

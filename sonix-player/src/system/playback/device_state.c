@@ -1996,6 +1996,39 @@ bool device_state_prev(char *out_path, size_t out_size) {
 	return true;
 }
 
+bool device_state_leave_track(void) {
+	char was[512], next[512];
+	snprintf(was, sizeof(was), "%s", current_metadata_file);
+	if (!was[0]) {
+		return false;
+	}
+	playlist_resync_to_current();
+	playlist_remove_path(was); // the same track queued once more would come up next
+	bool moved;
+	if (audio_get_status() == AUDIO_STATUS_PLAYING) {
+		moved = device_state_next(next, sizeof(next)) && strcmp(next, was) != 0;
+	} else {
+		moved = playlist_next(next, sizeof(next)) && strcmp(next, was) != 0;
+		if (moved) {
+			load_paused(next);
+		}
+	}
+	if (moved) {
+		playlist_remove_path(was);
+		return true;
+	}
+
+	history_leave_for("", -1.0);
+	scrub_cancel();
+	audio_unload();
+	current_metadata_file[0] = '\0';
+	started_file[0] = '\0';
+	memset(&current_metadata, 0, sizeof(current_metadata));
+	place_track_changed(false);
+	playlist_clear();
+	return false;
+}
+
 bool device_state_take_completion(void) {
 	bool done = audio_take_completion();
 	if (done) {

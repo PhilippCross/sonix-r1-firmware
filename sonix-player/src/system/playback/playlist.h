@@ -234,6 +234,11 @@ int playlist_replace_path(const char *old_path, const char *new_path);
 // The queue becomes a custom list of paths. False when nothing was taken out.
 bool playlist_remove(const int *indices, int count);
 
+// The same for every entry that is `path`, a file deleted from the card. The rows
+// of a library list are not looked at: the library drops its own
+// (library_forget_deleted), and the queue follows it.
+bool playlist_remove_path(const char *path);
+
 // True while the queue is a custom list rather than a folder.
 bool playlist_is_custom(void);
 

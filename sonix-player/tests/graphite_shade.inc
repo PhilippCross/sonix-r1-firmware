@@ -3,12 +3,18 @@
 // carry -- read by the rules of the settings (settings_audit): no word broken in
 // two, no line cut, nothing past the card, and the card itself on the screen. The
 // glyphs are all of one size, also those that change as their button turns on.
+// Then the finger: a swipe up takes the card away from anywhere on the screen.
 #include "src/system/playback/sleeptimer.h"
 
 static lv_obj_t *shade_panel(void) {
 	lv_obj_t *icon = find_image(lv_layer_top(), &icon_wifi);
 	assert(icon);
 	return lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(icon))));
+}
+
+static int shade_y(void) { // now, not as last laid out
+	lv_obj_update_layout(shade_panel());
+	return lv_obj_get_y(shade_panel());
 }
 
 static lv_obj_t *shade_handle(void) {
@@ -27,6 +33,79 @@ static int shade_glyphs(lv_obj_t *obj) {
 	for (uint32_t i = 0; i < lv_obj_get_child_count(obj); i++)
 		buttons += shade_glyphs(lv_obj_get_child(obj, (int32_t)i));
 	return buttons;
+}
+
+// The finger from `y` upwards by `up`, the card with it, and off.
+static void shade_swipe(int y, int up) {
+	int from = shade_y();
+	input(240, y, true);
+	for (int i = 1; i <= 5; i++)
+		input(240, y - up * i / 5, true);
+	assert(shade_y() == from - up);
+	if (up > 30)
+		capture(y > 600 ? "shade-swipe-below" : "shade-swipe-card");
+	input(240, y - up, false);
+}
+
+static bool shade_finger(void) { // true when through
+	static int step;
+	static int32_t rest;
+	lv_area_t area;
+	int foot = lv_display_get_vertical_resolution(NULL);
+	switch (step++) {
+	case 0:
+		fonts_set_text_size(0);
+		quickpanel_open();
+		return false;
+	case 1: // a little: it comes back, and that was no tap beside the card
+		rest = shade_y();
+		lv_obj_get_coords(shade_panel(), &area);
+		assert(area.y2 < foot - 100);
+		shade_swipe(foot - 40, 30);
+		return false;
+	case 2:
+		assert(quickpanel_is_open() && shade_y() == rest);
+		shade_swipe(foot - 40, 100);
+		return false;
+	case 3:
+		assert(!quickpanel_is_open());
+		quickpanel_open();
+		return false;
+	case 4:
+		lv_obj_send_event(shade_handle(), LV_EVENT_CLICKED, NULL);
+		return false;
+	case 5: // stretched, whole
+		lv_obj_get_coords(shade_panel(), &area);
+		assert(area.y2 < foot - 2);
+		shade_swipe((area.y2 + foot) / 2, 100);
+		return false;
+	case 6:
+		assert(!quickpanel_is_open());
+		quickpanel_open();
+		return false;
+	case 7: // and down there does nothing
+		input(240, foot - 200, true);
+		input(240, foot - 100, true);
+		assert(shade_y() == rest);
+		input(240, foot - 100, false);
+		return false;
+	case 8: // a tap beside the card
+		assert(quickpanel_is_open() && shade_y() == rest);
+		input(240, foot - 100, true);
+		input(240, foot - 100, false);
+		return false;
+	case 9:
+		assert(!quickpanel_is_open());
+		quickpanel_open();
+		return false;
+	case 10: // on the card, as before
+		lv_obj_get_coords(shade_panel(), &area);
+		shade_swipe(area.y1 + 200, 100);
+		return false;
+	default:
+		assert(!quickpanel_is_open());
+		return true;
+	}
 }
 
 static void shade_states(lv_timer_t *timer) {
@@ -48,7 +127,10 @@ static void shade_states(lv_timer_t *timer) {
 		return;
 	case 2: // a new size of the text
 		if (++size > 2) {
-			printf("UI_TEST_%s control centre: every button at three sizes of the text, %d faults\n", settings_faults ? "FAIL" : "PASS", settings_faults);
+			size = 3;
+			if (!shade_finger())
+				return;
+			printf("UI_TEST_%s control centre: every button at three sizes of the text, a swipe from anywhere, %d faults\n", settings_faults ? "FAIL" : "PASS", settings_faults);
 			fflush(stdout);
 			assert(!settings_faults);
 			exit(0);

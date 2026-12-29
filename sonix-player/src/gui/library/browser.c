@@ -1263,6 +1263,17 @@ void browser_refresh(void) {
 	}
 }
 
+void browser_file_deleted(const char *path) {
+	const char *slash = path ? strrchr(path, '/') : NULL;
+	size_t len = slash ? (size_t)(slash - path) : 0;
+	if (lv_screen_active() != browser_screen || !len || strlen(current_path) != len || strncmp(current_path, path, len) != 0) {
+		return; // read when the page is next opened
+	}
+	int at = (int)lv_obj_get_scroll_y(file_list);
+	browser_open_dir(current_path);
+	pending_scroll = at;
+}
+
 // Whether the chevron/swipe would walk up a folder rather than leave the
 // page. The swipe-back drag asks, because "up a folder" has no ready-made
 // previous page to show underneath.

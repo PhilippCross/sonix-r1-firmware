@@ -9,6 +9,7 @@
 #include "src/system/library/cue.h"
 #include "src/system/library/library.h"
 #include "src/system/library/metadata.h"
+#include "src/system/streaming/streamsave.h"
 
 // How many files of one folder may be opened for their tags. A handful of
 // tracks copied on since the last scan is worth reading; a whole folder the
@@ -147,6 +148,18 @@ void folderorder_places(const char *folder, const char *const *names, size_t cou
 	}
 	memset(out, 0, count * sizeof(*out));
 	if (!folder || !names) {
+		return;
+	}
+
+	// The tracks of a service's list, saved: in the order of the list.
+	uint16_t *listed = calloc(count, sizeof(*listed));
+	bool is_list = listed && streamsave_order_read(folder, names, count, listed);
+	for (size_t i = 0; is_list && i < count; i++) {
+		out[i].disc = 1;
+		out[i].track = listed[i];
+	}
+	free(listed);
+	if (is_list) {
 		return;
 	}
 

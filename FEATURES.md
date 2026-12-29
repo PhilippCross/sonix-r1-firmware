@@ -1,5 +1,61 @@
 ﻿# Features
 
+## Lists of Yandex Music and Zvuk on the card (after 1.5.5)
+
+- Liked tracks and playlists of both services, and Yandex Music's chart and all tracks
+  of an artist, have a button beside the queue's that saves every track of the list
+  into a folder of its name: `Music/yandex/<Playlist>/<Artist> - <Title>.flac` or
+  `.mp3`, `Music/zvuk/...`. It asks first, naming the number of tracks and the folder;
+  while the list is being saved it is lit, and pressed again it offers to stop. What
+  was saved stays.
+- The files carry their tags and their cover in themselves. `<Playlist>.m3u8` in the
+  folder keeps the order, and Files shows the folder in it. Saved once more, a list
+  fetches only what is new.
+- A track already on the card -- by itself, with its album, with another list -- is
+  copied, not fetched. Two different tracks of one name get the service's number after
+  it. What the service does not give is passed over; five failures in a row, or less
+  than 150 MB left on the card, end the saving.
+- "Save to card" in a track's menu puts the file straight into `Music/yandex` or
+  `Music/zvuk`, no folder of its own. Albums keep `<Artist>/<Album (Year)>/` in there.
+- What was saved before stays in `Music/Yandex Music` and `Music/Zvuk` and is still
+  known as saved.
+- Tidal, Qobuz and Subsonic have no saving to the card at all, so no button either.
+- `SONIX_UI_TEST_SAVE_LIST=yandex|zvuk`, `tests/streamsave_test.c`. Tried against the
+  simulator's stand-ins only, not against the services.
+
+## Deleting the playing track (after 1.5.5)
+
+- The last line of the player's menu deletes the file from the card, after a question
+  that names the track. The next one of the queue plays on. Not offered for streams,
+  podcasts, books, and tracks of a cue sheet, whose file holds the others too.
+  `SONIX_UI_TEST_DELETE_TRACK`.
+
+## The control centre closes from anywhere (after 1.5.5)
+
+- A swipe up below the card takes it away as one on the card does, and the card
+  follows the finger. A tap beside it still closes it. `SONIX_UI_TEST_SHADE`.
+- The darkening under the card keeps to its edge; it was a frame behind and left a
+  bright strip while the card went up.
+
+## Radio lists that took a minute (after 1.5.5)
+
+- The catalogue's servers were asked one after another, twelve seconds each, and two of
+  the names are one machine: with one of them silent a list took up to 72 seconds.
+  Now the next one is asked when the one before has been silent for 2.5 seconds, and
+  the first answer wins; a list that was seen before is shown from the card at once,
+  and renewed behind it when it is over a day old; after five seconds the page says
+  that the server is slow; when none answers it stops after about twelve with a
+  Retry, and never waits longer than 24. `SONIX_UI_TEST_RADIO`, `tests/radiodir_test.c`.
+
+## Changing the language (after 1.5.5)
+
+- Some headings stayed in the language before the last. The page of tiles wrote its
+  captions again from a translated copy (since 1.5), and a word that two strings share
+  in one language was taken for the wrong one of them in the next. A label now keeps
+  which string it shows, and the example of a folder on the podcasts' empty page is
+  written anew. `SONIX_UI_TEST_LANGUAGE_CHANGE=<language>` walks over 200 pages there
+  and back.
+
 ## My wave of Zvuk (after 1.5.4)
 
 - Zvuk's page begins with "My wave" ("Мой поток"), the account's endless music, and
@@ -890,7 +946,7 @@ certificate checking, and HLS.
   muted warning fill; unknown charge stays explicit. Power-key/cable behaviour,
   charge limits and the redraw-only-on-change policy are unchanged.
 - **Now Playing** - an inset square sleeve, compact right-aligned Up Next, and audio-chain details in the menu. Lyrics and existing source controls remain available; 1.4.2 retains only the standard Graphite 2 arrangement.
-- **Save the current stream** - Zvuk and Yandex Music offer Save to card directly in the playing track's menu, or a checked Saved state. The action retains the track selected when the menu opened and uses the existing download queue. Services without permanent downloads do not show this action.
+- **Save the current stream** - Zvuk and Yandex Music offer Save to card directly in the playing track's menu, or a checked Saved state. The file goes to `Music/zvuk` or `Music/yandex`. The action retains the track selected when the menu opened and uses the existing download queue. Services without permanent downloads do not show this action.
 - **Track metadata** - symmetric inner row padding keeps duration away from the edge. Long artist names shorten before the format and duration, including compact queue rows.
 - **Feedback** - two-line Undo toasts pause their timeout while touched; long sheet messages scroll above the action buttons.
 - **Control centre and forms** - 64px quick controls with shared colours and readable captions; captions retain tap/hold actions. Playlist and folder naming share the same field and keep the native keyboard.

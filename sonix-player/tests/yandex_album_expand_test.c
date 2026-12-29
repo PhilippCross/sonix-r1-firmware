@@ -16,6 +16,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned generation = 7;
 static entry_t *queue;
 static int queue_len;
+static int waiting(void) { return queue_len; }
 static yandexdl_status_t status;
 static int response_count, unavailable_index, failed_events, invalid_moves;
 static bool fail_tracks, fail_growth;

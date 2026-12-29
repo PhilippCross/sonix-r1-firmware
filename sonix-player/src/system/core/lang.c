@@ -2,7 +2,9 @@
 
 // LVGL 9.2 made lv_roller_t opaque, and there is no lv_roller_get_mode():
 // re-setting the options needs the mode the roller already has.
+#include "lvgl/src/widgets/label/lv_label_private.h"
 #include "lvgl/src/widgets/roller/lv_roller_private.h"
+#include "lvgl/src/widgets/textarea/lv_textarea_private.h"
 
 #include "src/system/core/config.h"
 
@@ -235,21 +237,72 @@ static void path_for(char *out, size_t out_size, const char *name) {
 // chances to forget one. Instead the object tree is walked and every label
 // whose text is recognised is set again.
 //
-// Recognised means: it is a value in the table being left (so the key can be
-// recovered from it), or it is already that key. Anything else -- a song title,
-// a formatted count, a file name -- is left alone. A track really called
-// "Album" would be re-labelled until the list is next filled from the database,
-// and that is the price of recovering keys from the text on screen.
+// A label given what tr() returned knows which line of the file that was
+// (label_text_id: LVGL asks for it, tools/lvgl_draw_patch.py), and that settles it:
+// "Aus" is six different words in Russian, "Dateien" two, and the word on screen
+// does not say which was meant.
+//
+// For the rest, recognised means: it is a value in the table being left (so the
+// key can be recovered from it), or it is already that key. Anything else -- a
+// song title, a formatted count, a file name -- is left alone. A track really
+// called "Album" would be re-labelled until the list is next filled from the
+// database, and that is the price of recovering keys from the text on screen.
+//
+// What a page puts together itself, or cuts to fit, is the page's to write again:
+// it keeps the tag and not the translation (gridpage.c, settingsrow.c).
 // ---------------------------------------------------------------------------
 
 static const table_t *from_table;
 static const table_t *to_table;
+
+// The line `text` is the translation of, counted from one; 0 when it is not a
+// string of tr()'s. Told by the address: the values lie in the arena in the order
+// of the lines.
+static uint16_t label_text_id(const char *text) {
+	const table_t *t = to_table ? to_table : &live;
+	if (!t->arena || text < t->arena || text >= t->arena + t->used) {
+		return 0;
+	}
+	uint32_t offset = (uint32_t)(text - t->arena);
+	int low = 0, high = t->count - 1;
+	while (low <= high) {
+		int mid = (low + high) / 2;
+		if (t->entries[mid].value_at == offset) {
+			return (uint16_t)(mid + 1);
+		}
+		if (t->entries[mid].value_at < offset) {
+			low = mid + 1;
+		} else {
+			high = mid - 1;
+		}
+	}
+	return 0;
+}
+
+void lang_label_keep(lv_obj_t *label, const char *text) {
+	uint16_t id = label_text_id(text);
+	if (id) {
+		((lv_label_t *)label)->text_id = id;
+	}
+}
 
 static const char *convert_text(const char *shown) {
 	const char *key = table_find_by_value(from_table, shown);
 	if (!key) {
 		key = shown; // already the source language
 	}
+	const char *now = table_find(to_table, key);
+	return now ? now : key;
+}
+
+// `shown`, given as the line `id` of the table being left, unless it is something
+// else by now.
+static const char *convert_line(uint16_t id, const char *shown) {
+	int line = (int)id - 1;
+	if (line < 0 || line >= from_table->count || strcmp(entry_value(from_table, line), shown) != 0) {
+		return convert_text(shown);
+	}
+	const char *key = entry_key(from_table, line);
 	const char *now = table_find(to_table, key);
 	return now ? now : key;
 }
@@ -289,7 +342,7 @@ static void relabel_tree(lv_obj_t *obj) {
 	if (lv_obj_check_type(obj, &lv_textarea_class)) {
 		const char *hint = lv_textarea_get_placeholder_text(obj);
 		if (hint && hint[0]) {
-			const char *now = convert_text(hint);
+			const char *now = convert_line(((lv_textarea_t *)obj)->placeholder_id, hint);
 			if (strcmp(now, hint) != 0) {
 				lv_textarea_set_placeholder_text(obj, now);
 			}
@@ -322,10 +375,14 @@ static void relabel_tree(lv_obj_t *obj) {
 		}
 
 		const char *text = lv_label_get_text(obj);
-		if (text && text[0]) {
-			const char *now = convert_text(text);
+		// "Text" is what LVGL writes on a label nobody has written on yet, and a
+		// word in German.
+		if (text && text[0] && strcmp(text, LV_LABEL_DEFAULT_TEXT) != 0) {
+			const char *now = convert_line(((lv_label_t *)obj)->text_id, text);
 			if (strcmp(now, text) != 0) {
 				lv_label_set_text(obj, now);
+			} else {
+				lang_label_keep(obj, now); // the same word on another line
 			}
 		}
 	}
@@ -364,6 +421,7 @@ void lang_init(const char *dir) {
 		snprintf(dir_path, sizeof(dir_path), "%s", dir);
 	}
 	table_reset(&live);
+	lv_label_text_id_cb = label_text_id;
 
 	// With no line in the config nobody has chosen yet: this is the first boot,
 	// and it starts in English -- not because English is better, but because it

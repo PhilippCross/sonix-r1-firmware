@@ -21,6 +21,11 @@ void browser_notify_now_playing(void);
 // browser refreshes itself every time the page is opened.
 void browser_refresh(void);
 
+// `path` has just been deleted from somewhere else (the player's menu): the folder
+// it was in is read again when it is the page under the player, and stays where it
+// was scrolled to.
+void browser_file_deleted(const char *path);
+
 // Goes up one directory. Returns false when already at the SD card root, which
 // is the caller's cue to leave the browser entirely (see back_btn_cb): the
 // floating chevron is the only way back, there is no ".." row in the list.

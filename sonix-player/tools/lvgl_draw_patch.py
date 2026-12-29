@@ -8,6 +8,10 @@ patching part of it (tools/lvgl_evdev_frames.py is the same idea).
              with a few thousand labels made at start-up every display event
              walked a list a few thousand long: half of the start-up. They wait
              in a list of their own now, behind one callback.
+             And a label keeps the number its text has in the language file
+             (lang.c), so that a change of language need not guess from the word
+             what was meant by it: one word of German stands for three of Russian.
+             The words in an empty text field (lv_textarea) are noted the same way.
   lv_refr    The page on the top layer (the player, a sheet at full height) was
              drawn over whatever lies under it, which had just been drawn in
              full for nobody. What covers the area is looked for on the top
@@ -35,6 +39,8 @@ import argparse
 
 LABEL_H = 'src/widgets/label/lv_label_private.h'
 LABEL_C = 'src/widgets/label/lv_label.c'
+TEXTAREA_H = 'src/widgets/textarea/lv_textarea_private.h'
+TEXTAREA_C = 'src/widgets/textarea/lv_textarea.c'
 REFR_C = 'src/core/lv_refr.c'
 IMG_C = 'src/draw/sw/lv_draw_sw_img.c'
 IMAGE_C = 'src/widgets/image/lv_image.c'
@@ -153,6 +159,47 @@ static void update_layout_completed_cb(lv_event_t * e)
         lv_label_refr_text(&label->obj);
     }
 }
+'''),
+    # ---- which line of the language file a label holds
+    (LABEL_H, 1, '''    uint8_t need_refr_text : 1;         /**< 1: Refresh text after layout update completion */
+''', '''    uint8_t need_refr_text : 1;         /**< 1: Refresh text after layout update completion */
+    uint16_t text_id;                   /* Sonix: what lv_label_text_id_cb said of the text, 0 for nothing */
+'''),
+    (LABEL_H, 1, '''/**********************
+ * GLOBAL PROTOTYPES
+ **********************/
+''', '''/**********************
+ * GLOBAL PROTOTYPES
+ **********************/
+
+/* Sonix: asked of every text a label is given (src/system/core/lang.c) */
+extern uint16_t (*lv_label_text_id_cb)(const char * text);
+'''),
+    (LABEL_C, 1, '''static void set_text_internal(lv_obj_t * obj, const char * text)
+{
+    LV_ASSERT(obj != NULL);
+    lv_label_t * label = (lv_label_t *)obj;
+''', '''uint16_t (*lv_label_text_id_cb)(const char * text);
+
+static void set_text_internal(lv_obj_t * obj, const char * text)
+{
+    LV_ASSERT(obj != NULL);
+    lv_label_t * label = (lv_label_t *)obj;
+    if(text && text != label->text) label->text_id = lv_label_text_id_cb ? lv_label_text_id_cb(text) : 0;
+'''),
+    (TEXTAREA_H, 1, '''    char * placeholder_txt;      /**< Place holder label. only visible if text is an empty string */
+''', '''    char * placeholder_txt;      /**< Place holder label. only visible if text is an empty string */
+    uint16_t placeholder_id;     /* Sonix: as a label's text_id */
+'''),
+    (TEXTAREA_C, 1, '''    const bool has_text = txt && txt[0] != '\\0';
+
+    if(!has_text) {
+        if(ta->placeholder_txt) {
+''', '''    const bool has_text = txt && txt[0] != '\\0';
+    ta->placeholder_id = has_text && lv_label_text_id_cb ? lv_label_text_id_cb(txt) : 0;
+
+    if(!has_text) {
+        if(ta->placeholder_txt) {
 '''),
     # ---- what a page on the top layer covers
     (REFR_C, 1, '''    lv_obj_t * top_act_scr = NULL;
