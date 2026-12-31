@@ -121,16 +121,23 @@ static void home_states(lv_timer_t *timer) {
 		assert(main_menu_at(0) == HOME_MUSIC && main_menu_at(1) == HOME_MUSIC_ALBUMS && main_menu_at(2) == HOME_FILES);
 		assert(!main_menu_contains(HOME_SEARCH) && main_menu_contains(HOME_EBOOKS));
 
-		// Eighteen of the longest names, no more, and every one of them kept.
-		static const home_item_t long_names[] = {HOME_MUSIC_ALBUM_ARTISTS, HOME_MUSIC_RECENT_PLAYED, HOME_MUSIC_MOST_PLAYED, HOME_MUSIC_RECENT_ADDED, HOME_MUSIC_FAVOURITES, HOME_MUSIC_PLAYLISTS, HOME_MUSIC_ARTISTS, HOME_MUSIC_ALBUMS, HOME_MUSIC_GENRES, HOME_MUSIC_BROWSE, HOME_MUSIC_YEARS, HOME_MUSIC_ALL};
-		static const home_item_t off[] = {HOME_PLUGINS, HOME_FLAPPY, HOME_FILES, HOME_EBOOKS, HOME_BT_DAC, HOME_DAC};
+		// The longest names there are, as many as fit and no more, and every one of them kept.
+		static const home_item_t long_names[] = {HOME_MUSIC_ALBUM_ARTISTS, HOME_MUSIC_RECENT_PLAYED, HOME_MUSIC_MOST_PLAYED, HOME_MUSIC_RECENT_ADDED, HOME_MUSIC_FAVOURITES, HOME_MUSIC_PLAYLISTS, HOME_MUSIC_ARTISTS, HOME_MUSIC_ALBUMS, HOME_MUSIC_GENRES, HOME_MUSIC_BROWSE, HOME_MUSIC_YEARS, HOME_MUSIC_ALL, HOME_CONTINUE_BOOK, HOME_YANDEX_LIKED, HOME_YANDEX_WAVE, HOME_AUDIOBOOKS, HOME_STREAMING, HOME_ZVUK_WAVE, HOME_NETWORKS, HOME_SETTINGS, HOME_PODCASTS, HOME_SUBSONIC};
 		main_menu_reset();
-		for (unsigned i = 0; i < sizeof(off) / sizeof(off[0]); i++)
-			main_menu_hide(off[i]);
+		while (main_menu_count())
+			main_menu_hide(main_menu_at(0));
 		for (unsigned i = 0; i < sizeof(long_names) / sizeof(long_names[0]); i++)
-			assert(main_menu_move(long_names[i], 0));
-		assert(main_menu_count() == HOME_TILE_LIMIT);
-		assert(!main_menu_move(HOME_FILES, 0) && main_menu_count() == HOME_TILE_LIMIT);
+			assert(main_menu_move(long_names[i], 0) == main_menu_available(long_names[i]));
+		int refused = 0;
+		for (int i = 0; i < HOME_ITEM_COUNT; i++) {
+			home_item_t item = (home_item_t)i;
+			if (item == HOME_SEARCH || !main_menu_available(item) || main_menu_contains(item))
+				continue;
+			bool room = main_menu_count() < HOME_TILE_LIMIT;
+			assert(main_menu_move(item, 0) == room);
+			refused += !room;
+		}
+		assert(main_menu_count() == HOME_TILE_LIMIT && refused);
 		home_item_t row[HOME_TILE_LIMIT];
 		for (int i = 0; i < HOME_TILE_LIMIT; i++)
 			row[i] = main_menu_at(i);
@@ -500,7 +507,15 @@ static void home_states(lv_timer_t *timer) {
 		HOME_CHECK(tileedit_active(), "the plus of a full launcher shuts the mode");
 		tileedit_close();
 		return;
-	case 53: {
+	case 53: // the last page of a full launcher is there to be turned to
+		assert(home_dots(&open) == 4);
+		home_go(3);
+		return;
+	case 54:
+		assert(home_page() == 3 && home_dots(&open) == 4 && open == 3);
+		capture("home-fourth-page");
+		return;
+	case 55: {
 		// Any number of tiles put on, taken off and moved, in no order: the glass
 		// shows what the list says, the list has nothing twice, and a restart
 		// changes none of it.
@@ -530,7 +545,7 @@ static void home_states(lv_timer_t *timer) {
 				home_restart();
 			assert(main_menu_count() == n);
 			int drawn = 0;
-			for (int page = 0; page < 3; page++) {
+			for (int page = 0; page < HOME_TILE_LIMIT / HOME_CUSTOM_SLOTS; page++) {
 				lv_obj_t *box = lv_obj_get_child(home_pager(), page), *grid = lv_obj_get_child(box, 0);
 				if (lv_obj_is_hidden(box))
 					continue;

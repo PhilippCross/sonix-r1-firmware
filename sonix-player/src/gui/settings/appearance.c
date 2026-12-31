@@ -27,12 +27,16 @@ lv_obj_t *appearance_screen;
 static lv_obj_t *btn_dark;
 static lv_obj_t *btn_light;
 static lv_obj_t *btn_clock[4]; // left / centre / right / hidden
-// The coloured circles: the cover's own first (ACCENT_SLOT_COVER), then the
-// presets, preset i in slot i + 1.
+// The coloured circles: Graphite and the cover's own first, then the presets by hue,
+// whatever order the config knows them in, and the palette's recommendation last.
 #define ACCENT_SLOT_GRAPHITE 0
 #define ACCENT_SLOT_COVER 1
 #define ACCENT_SLOT_PALETTE (THEME_ACCENT_COUNT + 2)
 #define ACCENT_SLOTS (THEME_ACCENT_COUNT + 3)
+static const struct {
+	int accent;
+	const char *name;
+} ACCENTS[THEME_ACCENT_COUNT] = {{8, "appearance_raspberry"}, {7, "appearance_red"}, {1, "appearance_orange"}, {9, "appearance_copper"}, {2, "appearance_yellow"}, {10, "appearance_sand"}, {11, "appearance_lime"}, {3, "appearance_green"}, {12, "appearance_turquoise"}, {13, "appearance_sky"}, {0, "appearance_blue"}, {14, "appearance_indigo"}, {4, "appearance_purple"}, {5, "appearance_pink"}, {THEME_ACCENT_GRAY, "appearance_gray"}};
 static lv_obj_t *btn_accent[ACCENT_SLOTS];
 static lv_obj_t *accent_name;
 static lv_obj_t *cover_mark; // artwork marker on the cover-derived accent
@@ -197,7 +201,7 @@ static void refresh_buttons(void) {
 	settingsrow_pill_active(btn_light, !dark);
 }
 
-static int slot_accent(int slot) { return slot == ACCENT_SLOT_PALETTE ? THEME_ACCENT_PALETTE : slot == ACCENT_SLOT_GRAPHITE ? THEME_ACCENT_GRAPHITE : slot == ACCENT_SLOT_COVER ? THEME_ACCENT_COVER : slot - 2; }
+static int slot_accent(int slot) { return slot == ACCENT_SLOT_PALETTE ? THEME_ACCENT_PALETTE : slot == ACCENT_SLOT_GRAPHITE ? THEME_ACCENT_GRAPHITE : slot == ACCENT_SLOT_COVER ? THEME_ACCENT_COVER : ACCENTS[slot - 2].accent; }
 
 // The active circle wears a ring in the text colour; the rest sit flat. The
 // cover's circle is in the colour the cover gives now -- it changes with the
@@ -205,8 +209,11 @@ static int slot_accent(int slot) { return slot == ACCENT_SLOT_PALETTE ? THEME_AC
 static void refresh_accent_buttons(void) {
 	int active_accent = theme_get_accent();
 	if (accent_name) {
-		static const char *names[] = {"appearance_blue", "appearance_orange", "appearance_yellow", "appearance_green", "appearance_purple", "appearance_pink", "appearance_gray"};
-		const char *name = active_accent == THEME_ACCENT_PALETTE ? "appearance_recommended" : active_accent == THEME_ACCENT_COVER ? "appearance_cover" : active_accent == THEME_ACCENT_GRAPHITE ? "appearance_graphite" : names[active_accent];
+		const char *own = "appearance_graphite";
+		for (int i = 0; i < THEME_ACCENT_COUNT; i++)
+			if (ACCENTS[i].accent == active_accent)
+				own = ACCENTS[i].name;
+		const char *name = active_accent == THEME_ACCENT_PALETTE ? "appearance_recommended" : active_accent == THEME_ACCENT_COVER ? "appearance_cover" : own;
 		lv_label_set_text(accent_name, tr(name));
 	}
 
@@ -320,8 +327,7 @@ void appearance_init(gui_config_t *cfg) {
 	btn_clock[TOPBAR_CLOCK_RIGHT] = settingsrow_pill(pills, "right", TOPBAR_CLOCK_RIGHT, clock_pos_cb);
 	btn_clock[TOPBAR_CLOCK_HIDDEN] = settingsrow_pill(pills, "hide", TOPBAR_CLOCK_HIDDEN, clock_pos_cb);
 
-	// The accent: the cover's own first, then the presets, spread across
-	// the card in one line (seven 52 px circles fit 410 px with room between).
+	// The accent: six 52 px circles to a line of the card.
 	lv_obj_t *accent_card = sx_card_create(container);
 	sx_card_title(accent_card, tr("appearance_accent_colour"));
 	accent_name = sx_card_subtitle(accent_card, tr("appearance_graphite"), false);

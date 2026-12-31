@@ -1,11 +1,37 @@
 // Real component renders across every palette, in disposable host-only roots.
+static int edges_apart(uint16_t a, uint16_t b) { return abs((a >> 11) - (b >> 11)) * 2 + abs(((a >> 5) & 63) - ((b >> 5) & 63)) + abs((a & 31) - (b & 31)) * 2; }
+
+// Where the corners of the glass are rounded, the frame of what lies on its foot goes
+// round them: a line all along both arcs, joined to the sides and to the bottom.
+static void edges_round_the_glass(void) {
+	int w, h;
+	const uint16_t *pixels = display_capture_frame(&w, &h);
+	assert(pixels);
+	const uint16_t line = pixels[(h - 40) * w], fill = pixels[(h - 40) * w + 4];
+	const int whole = edges_apart(line, fill);
+	assert(whole > 6 && edges_apart(pixels[(h - 40) * w + w - 1], fill) == whole && edges_apart(pixels[(h - 1) * w + w / 2], fill) == whole);
+	for (int right = 0; right < 2; right++)
+		for (int degree = 0; degree <= 90; degree += 3) {
+			int most = 0;
+			for (float r = 26.6f; r < 28; r += .3f) {
+				int x = (int)(28 - r * cosf(degree * 3.14159f / 180)), y = (int)(h - 28 + r * sinf(degree * 3.14159f / 180));
+				int apart = edges_apart(pixels[LV_MIN(y, h - 1) * w + (right ? w - 1 - x : x)], fill);
+				most = LV_MAX(most, apart);
+			}
+			assert(most * 2 >= whole);
+		}
+	assert(!pixels[(h - 1) * w] && !pixels[h * w - 1]); // and outside them there is nothing
+}
+
 static void chrome_edges_states(void) {
+	const bool rounded = !strcmp(getenv("SONIX_UI_TEST_CHROME_EDGES"), "round");
 	static int phase, variant;
 	static bool paused;
 	static uint32_t began;
 	char shot[96];
 	if (phase == 0) {
 		gui_init_rest();
+		corners_set_enabled(rounded);
 		player_play_file(getenv("SONIX_UI_TEST_TRACK"));
 		began = lv_tick_get();
 		phase++;
@@ -44,6 +70,8 @@ static void chrome_edges_states(void) {
 	case 3:
 		snprintf(shot, sizeof(shot), "edges-%02d-%s-chrome", variant, dark ? "dark" : "light");
 		capture(shot);
+		if (rounded && sx_pal()->edge_frame)
+			edges_round_the_glass();
 		sx_toast_dismiss();
 		break;
 	case 4: {
@@ -57,6 +85,8 @@ static void chrome_edges_states(void) {
 	case 5:
 		snprintf(shot, sizeof(shot), "edges-%02d-%s-sheet", variant, dark ? "dark" : "light");
 		capture(shot);
+		if (rounded && sx_pal()->edge_frame)
+			edges_round_the_glass();
 		sx_sheet_close();
 		break;
 	case 6:

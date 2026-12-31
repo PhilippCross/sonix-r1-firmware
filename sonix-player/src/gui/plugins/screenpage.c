@@ -218,6 +218,10 @@ static void look_cb(lv_timer_t *timer) {
 		touched = false;
 		lv_display_trigger_activity(lv_obj_get_display(screen));
 	}
+	// It is on its way out, and the panel comes back once the page is gone
+	// (unloaded_cb): a second tap on the film's arrow is not one on the list.
+	if (!run && lv_screen_active() != screen)
+		return;
 	if (covered() || !power_screen_is_on())
 		covered_until = lv_tick_get() + DEAF_MS;
 	bool now = run && (int32_t)(lv_tick_get() - covered_until) >= 0;

@@ -34,6 +34,7 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/nowplaying/trackmenu.h"
 #include "src/gui/settings/appearance.h"
+#include "src/gui/shell/corners.h"
 #include "src/gui/settings/ccsettings.h"
 #include "src/gui/settings/devoptions.h"
 #include "src/gui/settings/hometiles.h"
@@ -1333,6 +1334,7 @@ static void tile_edit_states(void) {
 #include "graphite_spotify_signin.inc"
 #include "graphite_fade.inc"
 #include "graphite_fileops.inc"
+#include "graphite_accents.inc"
 // clang-format on
 
 #include "graphite_power_menu.inc"
@@ -1436,6 +1438,10 @@ static void run(lv_timer_t *timer) {
 	}
 	if (getenv("SONIX_UI_TEST_GESTURE_NAV")) {
 		gesture_navigation_states(timer);
+		return;
+	}
+	if (getenv("SONIX_UI_TEST_ACCENTS")) {
+		accents_states();
 		return;
 	}
 	if (getenv("SONIX_UI_TEST_CHROME_EDGES")) {

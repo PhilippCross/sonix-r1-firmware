@@ -354,6 +354,8 @@ static const char *compared(const period_t *p, uint32_t heard) {
 	if (!p->back && was.to > was.from + today - p->from) // as far as this one has got
 		was.to = was.from + today - p->from;
 	uint32_t before = heard_in(was.from, was.to);
+	if (!heard && before < 600)
+		return NULL; // the first hours of a year: nothing is not to be measured with nothing
 	const char *than = p->kind == 'w' ? L("the week before", "неделей раньше") : p->kind == 'm' ? L("the month before", "месяцем раньше") : L("the year before", "годом раньше");
 	uint32_t by = heard > before ? heard - before : before - heard;
 	if (by < 600 || by * 20 < before)
@@ -460,7 +462,8 @@ static void main_page(const period_t *p) {
 		day_date(today, &year, &month, &date);
 		day_date(first_day, &year_first, &month, &date);
 		for (int back = 0; back < 5 && year - back >= year_first; back++)
-			line(say(L("%d in review", "Итоги %d года"), year - back), NULL, NULL, say("review:%d", year - back));
+			if (heard_in(day_from(year - back, 0, 1), day_from(year - back + 1, 0, 1) - 1))
+				line(say(L("%d in review", "Итоги %d года"), year - back), NULL, NULL, say("review:%d", year - back));
 	}
 	if (p->kind != 'a') {
 		period_t was = period_of(p->kind, p->back + 1);

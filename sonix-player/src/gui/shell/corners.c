@@ -4,6 +4,7 @@
 
 #include "lvgl/lvgl.h"
 
+#include "src/gui/shell/sx_palette.h"
 #include "src/system/core/config.h"
 
 #define CORNER_RADIUS 28
@@ -101,6 +102,7 @@ static void create_corners(void) {
 }
 
 static void apply(void) {
+	sx_palette_glass_radius(enabled ? CORNER_RADIUS : 0); // all it changes lies under the masks
 	if (enabled) {
 		create_corners();
 	}

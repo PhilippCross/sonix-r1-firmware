@@ -1941,8 +1941,7 @@ const char *panel_touch_device(void) { return fb_touch_node[0] ? fb_touch_node :
 
 // Hands the touch panel over and takes it back. While disabled the indev is
 // not polled and stops reading the node, so events pile up unread in the
-// kernel queue. Whatever re-enables it must wait a moment before trusting the
-// first touch (see gearboyplay.c).
+// kernel queue; they are thrown away on the way back (touch_forget_queued()).
 // ---------------------------------------------------------------------------
 // Touch read on demand
 //
@@ -2033,13 +2032,29 @@ static void touch_give_up_events(void) {
 	fb_touch_fd = -1;
 }
 
+// The kernel keeps a queue for every reader of the node, so while a film or a game has
+// the panel each of its touches waits in LVGL's too. They are read here for where the
+// finger is now, and for nothing else: dispatched, they would press the page that has
+// just come back -- the last one, on the film's own arrow, opened the mini player.
+static void touch_forget_queued(void) {
+	lv_indev_read_cb_t read_one = lv_indev_get_read_cb(fb_touch);
+	lv_indev_data_t old;
+	do {
+		old = (lv_indev_data_t){0};
+		read_one(fb_touch, &old);
+	} while (old.continue_reading);
+	lv_indev_wait_release(fb_touch); // nor is a finger that is still there a tap
+}
+
 void panel_touch_enable(bool enabled) {
 	if (fb_touch) {
+		if (enabled)
+			touch_forget_queued();
 		lv_indev_enable(fb_touch, enabled);
 		touch_enabled = enabled;
 		// Either way the timer runs: disabled, so the descriptor is not
-		// watched while someone else owns the panel; enabled, to drain what
-		// piled up meanwhile and park from there.
+		// watched while someone else owns the panel; enabled, to park from
+		// there.
 		touch_wake();
 	}
 }

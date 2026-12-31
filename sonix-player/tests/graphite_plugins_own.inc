@@ -312,7 +312,7 @@ static bool po_gameboy(int step) {
 
 // The other consoles. `right`: where the cross says so, standing.
 typedef struct {
-	const char *id, *name;
+	const char *id, *name, *about;
 	int height, right_x, right_y[2]; // of the picture; at 800 and at 720
 	int lines, also;				 // in the settings over the game; one that is a switch
 } po_console_t;
@@ -321,6 +321,34 @@ typedef struct {
 static void po_line_lying(int line, int of, bool titled) {
 	int y = 240 - (32 + of * 76 + (of - 1) * 10 + (titled ? 48 : 0)) / 2 + 16 + (titled ? 48 : 0) + 38 + line * 86;
 	po_tap(479 - y, lv_display_get_vertical_resolution(NULL) / 2);
+}
+
+// Both lines of a plugin's tile are written at their own size, whatever size that is.
+// Asked again until it says so; the plugin's page in the store is in front at first.
+static bool po_tile_fits(const char *id, const char *name, const char *about) {
+	static int size = -1;
+	const home_item_t tile = plugintile_home(plugins_slot(id));
+	if (size < 0) {
+		if (!main_menu_contains(tile))
+			pg_click(tr("plugins_home_tile"));
+		switch_screen_return_to(main_menu_screen);
+	} else {
+		lv_obj_t *box = lv_obj_get_child(home_pager(), pg_home_place(tile) / HOME_CUSTOM_SLOTS), *first = dt_label(box, name);
+		assert(first && lv_obj_get_style_text_font(first, 0) == &font_ui_24_bold);
+		lv_obj_t *second = dt_label(lv_obj_get_parent(first), about);
+		assert(second && lv_obj_get_style_text_font(second, 0) == &font_ui_20 && strcmp(lv_label_get_text(second), about) == 0);
+		char file[48];
+		snprintf(file, sizeof(file), "own-%s-tile-%d", id, size);
+		capture(file);
+	}
+	if (++size <= FONTS_TEXT_HUGE) {
+		fonts_set_text_size(size);
+		main_menu_turn_to(tile);
+		return false;
+	}
+	size = -1;
+	fonts_set_text_size(FONTS_TEXT_NORMAL);
+	return true;
 }
 
 static bool po_console(const po_console_t *is, int step) {
@@ -340,6 +368,8 @@ static bool po_console(const po_console_t *is, int step) {
 	case 2:
 		PO_WAIT(pluginstore_state() == PLUGINSTORE_IDLE && plugins_known(is->id));
 		sx_toast_dismiss();
+		if (!po_tile_fits(is->id, is->name, is->about))
+			return false;
 		switch_screen_return_to(main_menu_screen);
 		plugintile_open(plugins_slot(is->id));
 		page = lv_screen_active();
@@ -456,9 +486,9 @@ static bool po_console(const po_console_t *is, int step) {
 	}
 #undef PO_SHOT
 }
-static bool po_nes(int step) { return po_console(&(po_console_t){"nes", "NES / Dendy", 448, 170, {592, 553}, 5, 1}, step); }
-static bool po_megadrive(int step) { return po_console(&(po_console_t){"megadrive", "Mega Drive", 336, 200, {546, 512}, 4, 1}, step); }
-static bool po_snes(int step) { return po_console(&(po_console_t){"snes", "Super Nintendo", 448, 190, {625, 613}, 4, 1}, step); }
+static bool po_nes(int step) { return po_console(&(po_console_t){"nes", "NES", "Nintendo", 448, 170, {592, 553}, 5, 1}, step); }
+static bool po_megadrive(int step) { return po_console(&(po_console_t){"megadrive", "Mega Drive", "Sega", 336, 200, {546, 512}, 4, 1}, step); }
+static bool po_snes(int step) { return po_console(&(po_console_t){"snes", "SNES", "Nintendo", 448, 190, {625, 613}, 4, 1}, step); }
 
 static void po_pad(uint32_t held) { // pressed and let go
 	gamepad_test(held, 1);
@@ -473,7 +503,7 @@ static bool po_gamepad(int step) {
 	switch (step) {
 	case 0:
 		if (!plugins_known("nes"))
-			pg_click("NES / Dendy");
+			pg_click("NES");
 		return true;
 	case 1:
 		if (!plugins_known("nes"))
@@ -491,7 +521,7 @@ static bool po_gamepad(int step) {
 		pg_click("Sonix Ball");
 		return true;
 	case 4:
-		PO_WAIT(screenpage_is_open() && !pg_shown("NES / Dendy"));
+		PO_WAIT(screenpage_is_open() && !pg_shown("NES"));
 		PO_TICKS(4);
 		gamepad_test(0, 1); // it has come, and is not used yet
 		return true;
@@ -664,6 +694,7 @@ static void po_scroll_to(const char *text) { // the store's list has more than f
 }
 
 static bool po_listening(int step) {
+	static bool last_year;
 	static char log[600];
 	const char *root = getenv("SONIX_SD_ROOT");
 	char path[1300], line[2000];
@@ -678,7 +709,7 @@ static bool po_listening(int step) {
 		}
 		snprintf(log, sizeof(log), "%s/.local/listens", root);
 		assert(access(log, F_OK)); // nobody asked
-		pg_click("Моя статистика");
+		pg_click("Статистика");
 		return true;
 	}
 	case 1:
@@ -688,6 +719,8 @@ static bool po_listening(int step) {
 	case 2:
 		PO_WAIT(pluginstore_state() == PLUGINSTORE_IDLE && plugins_known("listening") && plugins_listen());
 		sx_toast_dismiss();
+		if (!po_tile_fits("listening", "Статистика", "Ваша музыка"))
+			return false;
 		plugintile_open(plugins_slot("listening"));
 		return true;
 	case 3: // the history is taken in by itself
@@ -756,7 +789,14 @@ static bool po_listening(int step) {
 		pg_click("Год");
 		return true;
 	case 12:
-		PO_WAIT(pg_shown("По месяцам"));
+		PO_WAIT(pg_shown("Что ещё интересного"));
+		if (!pg_shown("Ваш портрет")) { // the first days of a year: there is little in it yet
+			assert(!last_year);
+			last_year = true;
+			pg_click("Годом раньше");
+			return false;
+		}
+		assert(pg_shown("По месяцам"));
 		PO_TICKS(4);
 		capture("own-listening-year");
 		pg_click("Ваш портрет");
@@ -773,6 +813,12 @@ static bool po_listening(int step) {
 		back_btn_cb(NULL);
 		return true;
 	case 15:
+		if (last_year) {
+			PO_WAIT(pg_shown("Ваш портрет"));
+			last_year = false;
+			back_btn_cb(NULL);
+			return false;
+		}
 		PO_WAIT(pg_shown("Достижения"));
 		pg_click("Достижения");
 		return true;
@@ -798,6 +844,8 @@ static bool po_listening(int step) {
 		struct tm at;
 		localtime_r(&now, &at);
 		snprintf(line, sizeof(line), "Итоги %d года", at.tm_year + 1900);
+		if (!pg_shown(line)) // not a note of music in it so far
+			snprintf(line, sizeof(line), "Итоги %d года", at.tm_year + 1899);
 		pg_click(line);
 		return true;
 	}
@@ -818,7 +866,11 @@ static bool po_listening(int step) {
 		back_btn_cb(NULL);
 		return true;
 	case 23:
-		PO_WAIT(pg_shown("Все исполнители"));
+		PO_WAIT(pg_shown("Что ещё интересного"));
+		if (!pg_shown("Все исполнители")) { // nor to name anybody in it
+			pg_click("Неделя");
+			return false;
+		}
 		pg_click("Pink Floyd");
 		return true;
 	case 24:

@@ -285,7 +285,7 @@
 
 ## Launcher and settings, gone through page by page (1.5)
 
-- The launcher holds up to eighteen tiles. One taken off stays off after a
+- The launcher holds up to eighteen tiles (twenty-four since 1.6.1). One taken off stays off after a
   restart, tools can be put back, the minus can be undone, a tile can be carried
   between pages, and an empty launcher offers a tile or the original layout.
 - "Remove from home" in the settings' list takes off the tile it was asked
@@ -1017,7 +1017,7 @@ certificate checking, and HLS.
 
 ## Settings
 
-- **Appearance** - Graphite 2 dark and light surfaces, a Graphite accent, seven colour presets including neutral Gray, and cover accent. Gray adapts to dark/light themes; saved preset indices remain compatible. New configurations start without cover tint; saved choices are retained.
+- **Appearance** - Graphite 2 dark and light surfaces, a Graphite accent, seven colour presets including neutral Gray (fifteen since 1.6.1, each with a shade for either theme), and cover accent. Gray adapts to dark/light themes; saved preset indices remain compatible. New configurations start without cover tint; saved choices are retained.
 - **Settings controls** - filled selected segments, aligned title/switch rows and full-width explanations. Long Bluetooth battery details open separately without toggling the setting. Every accent has a visible name; date/time controls share the settings geometry.
 - **Status bar** - compact 20px type and glyphs, a 24px battery and one neutral ink for normal states. High volume and low battery keep readable warnings; idle radios are dimmed. Local play/pause and sleep indicators are omitted, with their controls retained. Left, centre, right and hidden clocks support both time formats.
 - **Playback surfaces** - the control centre and volume overlay share the mini-player's background and foreground, including cover accents. The standard player uses one flat canvas in both themes, also with cover tint. Retired Studio/Waveform layouts were removed in 1.4.2.

@@ -1,18 +1,15 @@
 {
 	"id": "snes",
-	"version": "1.1.0",
+	"version": "1.1.1",
 	"kind": "pages",
 	"entry": "snes_page",
 	"screen": "snes_play",
 	"author": "Sonix rekkod-mod",
 	"needs": "1.6.0",
-	"name": {"en": "SNES", "ru": "Super Nintendo"},
-	"about": {
-		"en": "Super Nintendo and Super Famicom games", "ru": "Игры Super Nintendo и Super Famicom", "de": "Spiele für Super Nintendo und Super Famicom", "es": "Juegos de Super Nintendo y Super Famicom", "fr": "Jeux Super Nintendo et Super Famicom", "it": "Giochi Super Nintendo e Super Famicom",
-		"nl": "Spellen voor Super Nintendo en Super Famicom", "pl": "Gry Super Nintendo i Super Famicom", "pt": "Jogos de Super Nintendo e Super Famicom", "cs": "Hry pro Super Nintendo a Super Famicom", "zh": "超级任天堂游戏", "ja": "スーパーファミコンのゲーム"
-	},
+	"name": "SNES",
+	"about": "Nintendo",
 	"text": {
-		"en": "Put your games (.sfc, .smc or .zip) in Games/SNES on the card. The player can be held upright or on its side. The game's own saves and save states are kept in Games/Saves.\n\nThe heaviest games, those with extra chips such as Super FX, may leave out pictures. The menu is behind the round button with three lines.\n\nA Bluetooth gamepad works too: the buttons on the screen go away while it is used, and Home, or Select and Start together, opens the menu.\n\nThe emulator is Snes9x 2005, free for non-commercial use.",
-		"ru": "Положите игры (.sfc, .smc или .zip) в папку Games/SNES на карте. Плеер можно держать вертикально или горизонтально. Сохранения самих игр и быстрые сохранения лежат в Games/Saves.\n\nСамые тяжёлые игры, с дополнительными чипами вроде Super FX, могут пропускать кадры. Меню открывает круглая кнопка с тремя полосками.\n\nМожно играть и Bluetooth-геймпадом: кнопки с экрана на это время исчезают, а меню открывает Home или Select вместе со Start.\n\nЭмулятор — Snes9x 2005, бесплатный для некоммерческого использования."
+		"en": "Super Nintendo and Super Famicom games. Put your games (.sfc, .smc or .zip) in Games/SNES on the card. The player can be held upright or on its side. The game's own saves and save states are kept in Games/Saves.\n\nThe heaviest games, those with extra chips such as Super FX, may leave out pictures. The menu is behind the round button with three lines.\n\nA Bluetooth gamepad works too: the buttons on the screen go away while it is used, and Home, or Select and Start together, opens the menu.\n\nThe emulator is Snes9x 2005, free for non-commercial use.",
+		"ru": "Игры Super Nintendo и Super Famicom. Положите игры (.sfc, .smc или .zip) в папку Games/SNES на карте. Плеер можно держать вертикально или горизонтально. Сохранения самих игр и быстрые сохранения лежат в Games/Saves.\n\nСамые тяжёлые игры, с дополнительными чипами вроде Super FX, могут пропускать кадры. Меню открывает круглая кнопка с тремя полосками.\n\nМожно играть и Bluetooth-геймпадом: кнопки с экрана на это время исчезают, а меню открывает Home или Select вместе со Start.\n\nЭмулятор — Snes9x 2005, бесплатный для некоммерческого использования."
 	}
 }

@@ -1,26 +1,13 @@
 {
   "id": "gameboy",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "kind": "pages",
   "entry": "gameboy_page",
   "screen": "gameboy_play",
   "author": "Sonix rekkod-mod",
   "needs": "1.6.0",
   "name": "Game Boy",
-  "about": {
-    "en": "Game Boy games",
-    "ru": "Игры Game Boy",
-    "de": "Game-Boy-Spiele",
-    "es": "Juegos Game Boy",
-    "fr": "Jeux Game Boy",
-    "it": "Giochi Game Boy",
-    "nl": "Game Boy-spellen",
-    "pl": "Gry Game Boy",
-    "pt": "Jogos Game Boy",
-    "cs": "Hry Game Boy",
-    "zh": "Game Boy 游戏",
-    "ja": "ゲームボーイ"
-  },
+  "about": "Nintendo",
   "text": {
     "en": "Game Boy and Game Boy Color games on the player, with sound, buttons on the glass and save states.\n\nPut your own games into Games/GB and Games/GBC on the card. The games are named by the list of real cartridges. Saves stay in Games/Saves, where they were when the emulator was a part of the firmware.\n\nA Bluetooth gamepad works too: the buttons on the screen go away while it is used, and Home, or Select and Start together, opens the menu.\n\nMade with Gearboy by Ignacio Sánchez (GPL 3).",
     "ru": "Игры Game Boy и Game Boy Color на плеере: со звуком, кнопками на экране и сохранением состояния.\n\nСвои игры положите на карту в Games/GB и Games/GBC. Названия берутся из списка настоящих картриджей. Сохранения остаются в Games/Saves, там же, где были, когда эмулятор был частью прошивки.\n\nМожно играть и Bluetooth-геймпадом: кнопки с экрана на это время исчезают, а меню открывает Home или Select вместе со Start.\n\nСделано на основе Gearboy, автор Ignacio Sánchez (GPL 3).",

@@ -528,6 +528,8 @@ test-ui:
 	SONIX_UI_TEST_TILE_EDIT=look bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/tile-edit-look
 	SONIX_UI_TEST_FADE=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/fade
 	SONIX_UI_TEST_HOME=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/home
+	SONIX_UI_TEST_ACCENTS=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/accents
+	SONIX_UI_TEST_CHROME_EDGES=round bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/edges-round
 	SONIX_UI_TEST_SETTINGS=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/settings
 	SONIX_UI_TEST_LANGUAGE_CHANGE=Deutsch bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/language
 	SONIX_UI_TEST_DELETE_TRACK=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/delete-track

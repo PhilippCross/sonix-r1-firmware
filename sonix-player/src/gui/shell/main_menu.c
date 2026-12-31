@@ -175,8 +175,9 @@ static void defaults(void) {
 }
 
 // The settings the row of names is kept in. One holds 127 characters and the
-// eighteen longest names take twice that, so the row runs on from one into the
-// next, always between two names.
+// twenty-four longest names take 309 with their commas, so the row runs on from
+// one into the next, always between two names: a break wastes no more than the
+// longest name and its comma, and three settings hold 341 at the worst.
 static const char *const row_keys[] = {"tiles", "tiles_more", "tiles_rest"};
 #define ROW_KEYS_N ((int)(sizeof(row_keys) / sizeof(row_keys[0])))
 
