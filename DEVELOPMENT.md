@@ -507,19 +507,21 @@ sonix-player/
 │   │   ├── toolchain-patches/       three patches gcc and binutils needed on a modern host
 │   │   └── rockboxdev.sh
 │   │
+│   ├── plugins/                     the project's own plugins; docs/guides/PLUGINS.md
+│   │   ├── sdk/                     what a plugin in C is made with
+│   │   ├── console/                 what the four consoles share
+│   │   ├── gameboy/ nes/ megadrive/ snes/
+│   │   └── listening/ metronome/ video/
+│   │
 │   ├── src/
-│   │   ├── gb/                      Gearboy, upstream and untouched
-│   │   │   ├── core/                78 files: the emulator itself
-│   │   │   └── miniz/               reads a ROM straight out of a .zip
-│   │   │
 │   │   ├── gui/
 │   │   │   ├── audio/               EQ, PEQ, MSEB and the DAC page
 │   │   │   ├── bluetooth/           pairing, codec, AirPods, receiver mode
 │   │   │   ├── ebook/               EPUB reader: pages, shelf, bar, bookmarks, themes
 │   │   │   ├── fonts/               the lv_font_t objects FreeType fills in at startup
-│   │   │   ├── gearboy/             game list, screen and button pad
 │   │   │   ├── library/             file browser, media lists, playlists, search
 │   │   │   ├── nowplaying/          player screen, cover art, cover flow, chapters, queue
+│   │   │   ├── plugins/             the shop, a plugin's pages, its screen
 │   │   │   ├── settings/            26 files, one page each
 │   │   │   ├── shell/               40 files: theme, screen switcher, status bar, control
 │   │   │   │                        centre, keyboard, popups, toasts, settings rows, icons.c
@@ -534,12 +536,12 @@ sonix-player/
 │   │   │   ├── decode/              one file per format, plus the dispatcher and CUE handling
 │   │   │   ├── device/              power, screen, buttons, USB, storage, ADB, firmware, LED
 │   │   │   ├── ebook/               EPUB parsing: zip, XML, XHTML, CSS, OPF, arenas
-│   │   │   ├── gearboy/             the emulator's glue: input, ROM database, save states
 │   │   │   ├── image/               JPEG and PNG decoder
 │   │   │   ├── input/               key mapping
 │   │   │   ├── library/             index, tag reading, cover art, playlists, audiobooks
 │   │   │   ├── net/                 HTTP, TLS, HLS, mDNS, transfer page
 │   │   │   ├── playback/            queue, device state, audiobooks, sleep timers
+│   │   │   ├── plugins/             what is installed, packages, how a plugin is run, the listening log
 │   │   │   ├── remote/              AirPlay, DLNA, SonixLink
 │   │   │   └── streaming/           service clients and their caches
 │   │   │

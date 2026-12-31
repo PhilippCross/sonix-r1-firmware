@@ -17,7 +17,7 @@ static int post_head,post_count,post_wake_fd=-1;
 static void a(void*p){(void)p;}static void b(void*p){(void)p;}static void c(void*p){(void)p;}static void d(void*p){(void)p;}
 
 typedef struct {bool ready,closing;int services,delivered,disposed,shutdowns;} module_t;
-#define MODULE_COUNT 5
+#define MODULE_COUNT 4
 static module_t modules[MODULE_COUNT];
 static bool lcd_on,late_publish,timer_paused=true;
 static int lcd_wakes,lazy_init_calls,passes,polls,bridge_services,touch_errors,touch_events,wakes;
@@ -29,10 +29,10 @@ static void module_service(int id) {
     m->services++;if(m->ready){m->ready=false;m->delivered++;}
 }
 static void module_close(int id) {module_t*m=&modules[id];assert(!m->closing);m->closing=true;m->shutdowns++;if(m->ready){m->ready=false;m->disposed++;}}
-void gearboypage_service_completion(void){module_service(0);} void ebookcovers_service_completion(void){module_service(1);} void peqautoeq_service_completion(void){module_service(2);}
-void gearboypage_shutdown_completions(void){module_close(0);}void ebookcovers_shutdown_completions(void){module_close(1);}void peqautoeq_shutdown_completions(void){module_close(2);}
-void filespage_service_completion(void){module_service(3);}void playlistpage_service_completion(void){module_service(4);}
-void filespage_shutdown_completions(void){module_close(3);}void playlistpage_shutdown_completions(void){module_close(4);}
+void ebookcovers_service_completion(void){module_service(0);} void peqautoeq_service_completion(void){module_service(1);}
+void ebookcovers_shutdown_completions(void){module_close(0);}void peqautoeq_shutdown_completions(void){module_close(1);}
+void filespage_service_completion(void){module_service(2);}void playlistpage_service_completion(void){module_service(3);}
+void filespage_shutdown_completions(void){module_close(2);}void playlistpage_shutdown_completions(void){module_close(3);}
 @ACTUAL_GUI_COMPLETION_HOOKS@
 static void perfstat_pass_begin(void){phase=0;}
 static uint32_t lv_timer_handler(void){assert(completions_closing||phase==MODULE_COUNT);passes++;if(late_publish&&passes==1){for(int i=0;i<MODULE_COUNT;i++)modules[i].ready=true;assert(!gui_post(a,NULL));}return timer_paused?UINT32_MAX:7;}
@@ -44,6 +44,7 @@ static void touch_give_up_events(void){touch_errors++;}
 static void touch_wake(void){touch_events++;}
 static void gui_post_service(void){bridge_services++;}
 static int history_shutdowns,checkpoint_shutdowns;
+static void listenlog_flush(void){assert(completions_closing);}
 static void library_prepare_close(void){assert(completions_closing);}
 static void playhistory_shutdown(void){assert(completions_closing);history_shutdowns++;}
 static void library_checkpoint_shutdown(void){assert(completions_closing&&history_shutdowns==1);checkpoint_shutdowns++;}

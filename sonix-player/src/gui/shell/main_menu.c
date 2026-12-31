@@ -17,6 +17,8 @@
 #include "src/gui/library/shufflecard.h"
 #include "src/gui/nowplaying/coverflow.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/plugins/plugintile.h"
+#include "src/gui/plugins/storepage.h"
 #include "src/gui/settings/hometiles.h"
 #include "src/gui/settings/settings.h"
 #include "src/gui/streaming/streaming.h"
@@ -49,6 +51,7 @@
 #include "src/system/core/lang.h"
 #include "src/system/library/audiobookdb.h"
 #include "src/system/net/wifi.h"
+#include "src/system/plugins/pluginstore.h"
 #include "src/system/streaming/yandex.h"
 #ifdef SONIX_ZVUK
 #include "src/system/streaming/zvuk.h"
@@ -111,15 +114,19 @@ static struct {
 } search_inputs[SEARCH_SOURCE_MAX + 2];
 static char shared_search_query[256];
 static int search_input_count;
-static const char *ids[] = {"music", "streaming", "networks", "audiobooks", "settings", "continue_book", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all", "music_albums", "music_artists", "music_album_artists", "music_genres", "music_years", "music_favourites", "music_most_played", "music_recent_added", "music_recent_played", "music_playlists", "music_browse", "search", "files", "yandex_wave", "yandex_liked", "spotify", "zvuk_wave", "dac", "metronome", "gearboy", "ebook", "flappy", "bt_dac"};
-static const char *tags[] = {"music", "streaming", "wireless", "audiobooks", "settings", "home_resume_book_short", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all_tracks", "albums", "artists", "music_album_artists", "music_genres", "music_year", "favourites", "music_most_played", "music_recently_added", "queue_history", "playlists", "music_browse", "home_search", "tile_files", "yandex_my_wave", "yandex_liked", "spotify", "zvuk_wave", "home_dac_tile", "metronome", "gearboy", "books", "flappy_bird", "home_bt_dac"};
+static const char *ids[] = {"music", "streaming", "networks", "audiobooks", "settings", "continue_book", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all", "music_albums", "music_artists", "music_album_artists", "music_genres", "music_years", "music_favourites", "music_most_played", "music_recent_added", "music_recent_played", "music_playlists", "music_browse", "search", "files", "yandex_wave", "yandex_liked", "spotify", "zvuk_wave", "dac", "metronome", "gearboy", "ebook", "flappy", "bt_dac", "plugins", "plugin1", "plugin2", "plugin3", "plugin4", "plugin5", "plugin6", "plugin7", "plugin8", "plugin9", "plugin10", "plugin11", "plugin12", "plugin13", "plugin14", "plugin15", "plugin16"};
+static const char *tags[] = {"music", "streaming", "wireless", "audiobooks", "settings", "home_resume_book_short", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all_tracks", "albums", "artists", "music_album_artists", "music_genres", "music_year", "favourites", "music_most_played", "music_recently_added", "queue_history", "playlists", "music_browse", "home_search", "tile_files", "yandex_my_wave", "yandex_liked", "spotify", "zvuk_wave", "home_dac_tile", "", "", "books", "flappy_bird", "home_bt_dac", "plugins", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}; // a plugin has a name of its own
 static const lv_image_dsc_t *icons[] = {&icon_menu_music_tile, &icon_menu_streaming_tile, &icon_menu_wireless_tile, &icon_menu_audiobooks_tile, &icon_menu_settings_tile, &icon_menu_audiobook_continue_tile};
 
 _Static_assert(sizeof(ids) / sizeof(ids[0]) == HOME_ITEM_COUNT, "Home IDs must match items");
 _Static_assert(sizeof(tags) / sizeof(tags[0]) == HOME_ITEM_COUNT, "Home tags must match items");
+_Static_assert(HOME_ITEM_COUNT - HOME_PLUGIN_1 == PLUGIN_SLOTS, "A tile for every plugin");
 _Static_assert(HOME_MUSIC_BROWSE - HOME_MUSIC_ALL + 1 == MUSIC_TILE_COUNT, "Music shortcuts must match tiles");
 
 static bool valid(home_item_t item) { return item >= 0 && item < HOME_ITEM_COUNT; }
+// The Game Boy and the metronome were parts of the player once: the plugins they became
+// have those tiles, where they were put.
+static bool is_plugin(home_item_t item) { return (item >= HOME_PLUGIN_1 && item <= HOME_PLUGIN_16) || item == HOME_GEARBOY || item == HOME_METRONOME; }
 static bool contains(home_item_t item) {
 	for (int i = 0; i < order_n; i++)
 		if (order[i] == item)
@@ -131,7 +138,7 @@ static bool contains(home_item_t item) {
 // wait in the "add" list until something asks for them.
 // None of them may go missing from that list: a tile taken off has to be
 // somewhere to be put back from (hometiles.c, the categories).
-static const home_item_t canonical[] = {HOME_MUSIC, HOME_STREAMING, HOME_NETWORKS, HOME_AUDIOBOOKS, HOME_SETTINGS, HOME_CONTINUE_BOOK, HOME_DAC, HOME_BT_DAC, HOME_METRONOME, HOME_GEARBOY, HOME_EBOOKS, HOME_FILES, HOME_FLAPPY};
+static const home_item_t canonical[] = {HOME_MUSIC, HOME_STREAMING, HOME_NETWORKS, HOME_AUDIOBOOKS, HOME_SETTINGS, HOME_CONTINUE_BOOK, HOME_DAC, HOME_BT_DAC, HOME_EBOOKS, HOME_FILES, HOME_FLAPPY, HOME_PLUGINS};
 
 // The tiles of that list the listener took off the launcher. Remembered by
 // name next to the row itself: without it a tile taken off was a tile the
@@ -229,11 +236,15 @@ bool main_menu_available(home_item_t item) {
 		return streaming_home_entry(ids[item], NULL);
 	if (item == HOME_ZVUK_WAVE)
 		return streaming_home_entry("zvuk", NULL);
+	if (item == HOME_PLUGINS)
+		return pluginstore_available() || plugins_count();
+	if (is_plugin(item))
+		return plugintile_entry(plugintile_at(item), NULL);
 	if (item >= HOME_DAC)
 		return morepage_tool_available(item);
 	return valid(item) && (item <= HOME_CONTINUE_BOOK || item >= HOME_MUSIC_ALL || streaming_home_entry(ids[item], NULL));
 }
-const char *main_menu_tag(home_item_t item) { return valid(item) ? tags[item] : "more"; }
+const char *main_menu_tag(home_item_t item) { return is_plugin(item) ? plugintile_name(plugintile_at(item)) : valid(item) ? tags[item] : "more"; }
 static const lv_image_dsc_t *home_tile_glyph(home_item_t item) {
 	if (item == HOME_YANDEX_WAVE || item == HOME_ZVUK_WAVE)
 		return &icon_menu_tidal_tile;
@@ -246,6 +257,10 @@ static const lv_image_dsc_t *home_tile_glyph(home_item_t item) {
 		return &icon_search_tile;
 	if (item == HOME_FILES)
 		return &icon_menu_file_explorer_tile;
+	if (item == HOME_PLUGINS)
+		return &icon_menu_plugins_tile;
+	if (is_plugin(item))
+		return plugintile_icon(plugintile_at(item));
 	if (item >= HOME_DAC && morepage_tool_entry(item, &entry))
 		return entry.icon;
 	if (((item > HOME_CONTINUE_BOOK && item <= HOME_ZVUK) || item == HOME_SPOTIFY) && streaming_home_entry(ids[item], &entry))
@@ -342,6 +357,12 @@ bool main_menu_get_entry(home_item_t item, grid_entry_t *out) {
 		return true;
 	}
 #endif
+	if (item == HOME_PLUGINS) {
+		*out = (grid_entry_t){"plugins", &icon_menu_plugins_tile, NULL, storepage_open, storepage_description};
+		return true;
+	}
+	if (is_plugin(item))
+		return plugintile_entry(plugintile_at(item), out);
 	if (item >= HOME_DAC)
 		return morepage_tool_entry(item, out);
 	if (item > HOME_CONTINUE_BOOK)

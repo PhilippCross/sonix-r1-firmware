@@ -1,14 +1,24 @@
 #include "src/system/core/config.h"
 // cc -O2 -std=gnu11 -ffunction-sections -fdata-sections -I. -I./lvgl
-// -DLV_CONF_INCLUDE_SIMPLE=1 tests/spotify_transport_test.c -pthread
-// -Wl,--gc-sections -o /tmp/spotify_transport_test
-// Run with the absolute path of the disposable protocol fixture executable.
+// -DLV_CONF_INCLUDE_SIMPLE=1 tests/spotify_transport_test.c src/system/core/json.c
+// src/system/decode/growfile.c -pthread -lm -Wl,--gc-sections -o /tmp/spotify_transport_test
+// Run with the absolute path of tools/spotify_mock.py, or of a real engine and "noauth".
 #define _GNU_SOURCE
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "src/system/streaming/spotify.c"
+
+const char *tr(const char *key) { return key; }
+bool plugins_program(const char *id, char *path, size_t size, char *folder, size_t folder_size) {
+	(void)id; // no plugin: the engine is the one given
+	(void)path;
+	(void)size;
+	(void)folder;
+	(void)folder_size;
+	return false;
+}
 
 static char config_file[512];
 const char *stub_config_path(void) { return config_file; }
@@ -32,6 +42,13 @@ int main(int argc, char **argv) {
 	setenv("SONIX_SPOTIFY_ENGINE", argv[1], 1);
 	setenv("SONIX_SPOTIFY_CATALOG_DELAY", "1", 1);
 	paths_init();
+	char account[600];
+	snprintf(account, sizeof(account), "%s/credentials.json", directory);
+	if (!real) { // signed in, as far as the stand-in is concerned
+		assert(!mkdir(directory, 0700));
+		int file = open(account, O_WRONLY | O_CREAT | O_EXCL, 0600);
+		assert(file >= 0 && write(file, "{}", 2) == 2 && !close(file));
+	}
 	old_ticket = spotify_browse_begin();
 	pthread_t thread; assert(!pthread_create(&thread, NULL, old_request, NULL));
 	usleep(250000);
@@ -57,6 +74,6 @@ int main(int argc, char **argv) {
 	pthread_join(thread, NULL); assert(!old_response);
 	spotify_stop();
 	assert(child == 0);
-	unlink(socket_path); assert(!rmdir(directory)); assert(!rmdir(temporary));
+	unlink(account); unlink(socket_path); assert(!rmdir(directory)); assert(!rmdir(temporary));
 	printf("PASS cancelled catalogue request; replacement ready in %ld ms\n", elapsed);
 }

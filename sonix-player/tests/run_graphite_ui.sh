@@ -6,7 +6,7 @@ player_root=$(cd "$(dirname "$0")/.." && pwd)
 repo_root=$(dirname "$player_root")
 output=$(realpath -m "${1:?Supply a disposable output directory}")
 test_root=$(mktemp -d /tmp/sonix-graphite-test.XXXXXX)
-if [ -n "${SONIX_UI_TEST_SAVE_LIST:-}" ]; then # the same stand-in, with covers and MP3s to give
+if [ -n "${SONIX_UI_TEST_SAVE_LIST:-}${SONIX_UI_TEST_SAVE_LAYOUT:-}" ]; then # the same stand-in, with covers and MP3s to give
     export SONIX_UI_TEST_YANDEX_COVERS=1
 fi
 mkdir -p "$output" /tmp/.local /tmp/sonix /mnt/sd_0
@@ -25,7 +25,8 @@ yandex_pid=
 search_sources_pid=
 releases_pid=
 radio_pid=
-trap 'kill "$mock_pid" 2>/dev/null || true; if [ -n "$yandex_pid" ]; then kill "$yandex_pid" 2>/dev/null || true; fi; if [ -n "$search_sources_pid" ]; then kill "$search_sources_pid" 2>/dev/null || true; fi; if [ -n "$releases_pid" ]; then kill "$releases_pid" 2>/dev/null || true; fi; if [ -n "$radio_pid" ]; then kill "$radio_pid" 2>/dev/null || true; fi' EXIT
+plugins_pid=
+trap 'kill "$mock_pid" 2>/dev/null || true; if [ -n "$yandex_pid" ]; then kill "$yandex_pid" 2>/dev/null || true; fi; if [ -n "$search_sources_pid" ]; then kill "$search_sources_pid" 2>/dev/null || true; fi; if [ -n "$releases_pid" ]; then kill "$releases_pid" 2>/dev/null || true; fi; if [ -n "$radio_pid" ]; then kill "$radio_pid" 2>/dev/null || true; fi; if [ -n "$plugins_pid" ]; then kill "$plugins_pid" 2>/dev/null || true; fi' EXIT
 sleep 1
 kill -0 "$mock_pid" # A conflicting port must fail, never reuse someone else's service.
 if [ "${SONIX_UI_TEST_SEARCH_NETWORK:-}" = 1 ] || [ "${SONIX_UI_TEST_SEARCH_SOURCES:-}" = 1 ] || [ -n "${SONIX_UI_TEST_YANDEX_COVERS:-}" ]; then
@@ -72,8 +73,75 @@ if [ -n "${SONIX_UI_TEST_RADIO:-}" ]; then # a directory of stations with a serv
     kill -0 "$radio_pid"
 fi
 
+if [ -n "${SONIX_UI_TEST_PLUGINS:-}" ]; then # the project's release of plugins, signed with a key of the test's own
+    plugins_port=$((mock_port + 5)); (( plugins_port <= 65535 ))
+    export SONIX_UI_TEST_PLUGINS_CONTROL="$test_root/plugins-mode" SONIX_PLUGIN_STORE="http://127.0.0.1:$plugins_port"
+    mkdir "$test_root/plugins"
+    printf 'ok\n' > "$SONIX_UI_TEST_PLUGINS_CONTROL"
+    python3 "$player_root/tools/plugins_mock.py" "$plugins_port" "$SONIX_UI_TEST_PLUGINS_CONTROL" "$test_root/plugins" > "$output/plugins-mock.log" 2>&1 &
+    plugins_pid=$!
+    for _ in $(seq 50); do [ -s "$test_root/plugins/key" ] && break; sleep 0.2; done
+    kill -0 "$plugins_pid"
+    SONIX_PLUGIN_KEY=$(cat "$test_root/plugins/key"); export SONIX_PLUGIN_KEY
+fi
+
+if [ -n "${SONIX_UI_TEST_PLUGINS_OWN:-}" ]; then # the project's plugins as "make plugins" left them, signed with a key of the test's own
+    mkdir "$test_root/plugins"
+    python3 "$player_root/tools/plugin_pack.py" keygen "$test_root/plugins/test.pem" > /dev/null
+    python3 "$player_root/tools/plugin_pack.py" pack "$test_root/plugins/test.pem" "$test_root/plugins/out" $(dirname "${SONIX_UI_TEST_PLUGINS_BUILT:-$player_root/build_plugins/host}"/*/plugin.json) > "$output/plugins-own.log"
+    SONIX_PLUGIN_KEY=$(cd "$player_root/tools" && python3 -c "import plugin_pack, sys; print(plugin_pack.public_key(sys.argv[1]).hex())" "$test_root/plugins/test.pem"); export SONIX_PLUGIN_KEY
+    export SONIX_UI_TEST_PLUGINS_OUT="$test_root/plugins/out"
+    mkdir -p "$test_root/card/Games/GB" "$test_root/card/Games/GBC/More" "$test_root/card/Games/NES" "$test_root/card/Games/MD" "$test_root/card/Games/SNES" "$test_root/card/Video"
+    python3 "$player_root/tests/gb_rom.py" "$test_root/card/Games/GB/sonix_ball (World).gb"
+    python3 "$player_root/tests/gb_rom.py" "$test_root/card/Games/GBC/More/Sonix_Color.gbc" color
+    python3 "$player_root/tests/console_roms.py" nes "$test_root/card/Games/NES/Sonix Ball (USA, Europe) (Rev 1).nes"
+    python3 "$player_root/tests/console_roms.py" md "$test_root/Sonix Ball.md"
+    python3 -m zipfile -c "$test_root/card/Games/MD/Sonix Ball (World).zip" "$test_root/Sonix Ball.md"
+    python3 "$player_root/tests/console_roms.py" snes "$test_root/card/Games/SNES/Sonix Ball.sfc"
+    printf 'not a cartridge' > "$test_root/card/Games/GB/broken.gb"
+    head -c 40000 /dev/urandom > "$test_root/card/Games/GB/Noise.gb"
+    python3 "$player_root/tests/listens.py" "$test_root/card" 800 # what somebody heard in two years; the scenario puts it in place
+    mv "$test_root/card/.local/listens" "$test_root/card/.local/listens-made"
+    if [ "$SONIX_UI_TEST_PLUGINS_OWN" = video ] || [ "$SONIX_UI_TEST_PLUGINS_OWN" = 1 ]; then # films, with the same libraries the plugin has here
+        export SONIX_PLUGIN_NO_LIMIT=1 # a system's ffmpeg brings a hundred libraries, more than a plugin may take
+        cc -O2 -o "$test_root/film_make" "$player_root/tests/film_make.c" $(pkg-config --cflags --libs libavformat libavcodec libavutil) -lm
+        mkdir -p "$test_root/card/Video/Сериал" "$test_root/card/MP_ROOT/100MNV01" "$test_root/card/Movies"
+        "$test_root/film_make" "$test_root/card/Video/Короткий_фильм.mp4" seconds=40
+        python3 - "$test_root/card/Video/Короткий_фильм.srt" <<'SRT'
+import sys
+out = "".join(f"{i + 1}\r\n00:00:{2 * i:02d},000 --> 00:00:{2 * i + 1:02d},900\r\n<i>Строка {i + 1} субтитров,</i>\r\nи под ней ещё одна\r\n\r\n" for i in range(20))
+open(sys.argv[1], "wb").write(out.encode("cp1251"))
+SRT
+        "$test_root/film_make" "$test_root/card/Video/Сериал/Серия 10.avi" seconds=10 codec=mpeg4 sound=libmp3lame b=0
+        "$test_root/film_make" "$test_root/card/Video/Сериал/Серия 2.mkv" seconds=20 sounds=2 subs=1 rate=48000
+        "$test_root/film_make" "$test_root/card/MP_ROOT/100MNV01/M4V00001.MP4" seconds=10 format=psp fps=30 title="Дорога на край света"
+        "$test_root/film_make" "$test_root/card/Movies/Большой.mp4" seconds=1 w=1600 h=900 sounds=0
+        head -c 100000 "$test_root/card/Video/Короткий_фильм.mp4" > "$test_root/card/Movies/Обрывок.mp4"
+    fi
+    [ "$SONIX_UI_TEST_PLUGINS_OWN" = gamepad ] && export SONIX_BT_FAKE=1 # a Bluetooth page with devices on it
+    # SONIX_UI_TEST_PLUGINS_BUILT: another folder of them, like the player's own programs through qemu.
+    # A sound card that takes its time: these programs go by it.
+    cc -shared -fPIC -O2 -o "$test_root/paced_alsa.so" "$player_root/tests/paced_alsa.c" -ldl -lpthread
+    export SONIX_UI_TEST_PACED="$test_root/paced_alsa.so"
+fi
+
+if [ -n "${SONIX_UI_TEST_PLUGINS_OUT:-}" ]; then # packages as they are to be published, with the firmware's own key
+    plugins_port=$((mock_port + 5)); (( plugins_port <= 65535 ))
+    export SONIX_PLUGIN_STORE="${SONIX_UI_TEST_PLUGINS_FROM:-http://127.0.0.1:$plugins_port}" # or from where they are published
+    python3 -m http.server --bind 127.0.0.1 --directory "$SONIX_UI_TEST_PLUGINS_OUT" "$plugins_port" > "$output/plugins-out.log" 2>&1 &
+    plugins_pid=$!
+fi
+
+if [ -n "${SONIX_UI_TEST_SPOTIFY:-}${SONIX_UI_TEST_SPOTIFY_SIGNIN:-}" ]; then # an engine that needs no account
+    export SONIX_SPOTIFY_ENGINE="${SONIX_SPOTIFY_ENGINE:-$player_root/tools/spotify_mock.py}" SPOTIFY_MOCK_COVERS="http://127.0.0.1:$mock_port/cover"
+    export SPOTIFY_MOCK_SIGNIN="$test_root/spotify-signin" SPOTIFY_MOCK_LOG="$output/spotify-mock.log"
+    printf 'hold\n' > "$SPOTIFY_MOCK_SIGNIN"
+fi
+
 for height in 800 720; do
     printf 'ok\n' > "$ZVUK_MOCK_MODE"
+    if [ -n "${SPOTIFY_MOCK_SIGNIN:-}" ]; then printf 'hold\n' > "$SPOTIFY_MOCK_SIGNIN"; fi
+    if [ -n "${SONIX_UI_TEST_PLUGINS:-}" ]; then printf 'ok\n' > "$SONIX_UI_TEST_PLUGINS_CONTROL"; fi
     if [ -n "${SONIX_UI_TEST_YANDEX_COVERS:-}" ]; then printf '0\n' > "$YANDEX_MOCK_COVERS"; fi
     run_root="$test_root/$height"
     mkdir -p "$run_root/runtime/usr" "$run_root/local" "$run_root/tmp" "$output/$height"
@@ -82,7 +150,7 @@ for height in 800 720; do
     model=R1
     if [ "$height" = 720 ]; then model=R3PII; fi
     cp -a "$repo_root/sonix-packer/assets/$model/usr/resource" "$run_root/runtime/usr/"
-    if [ -n "${SONIX_UI_TEST_UPDATE:-}${SONIX_UI_TEST_SETTINGS:-}" ]; then # a firmware that says where its releases are
+    if [ -n "${SONIX_UI_TEST_UPDATE:-}${SONIX_UI_TEST_SETTINGS:-}${SONIX_UI_TEST_PLUGINS:-}${SONIX_UI_TEST_PLUGINS_OUT:-}" ]; then # a firmware that says where its releases are
         info="$run_root/runtime/usr/resource/sonix/components/system-info.json"
         sed -i '/"ota-repo"/d; s|^\( *\)"OS_version"|\1"ota-repo": "owner/firmware",\n&|' "$info"
         grep -q '"ota-repo": "owner/firmware"' "$info"
@@ -206,7 +274,11 @@ export SONIX_UI_TEST_NEXT="$SONIX_TEST_ROOT/card/Graphite/Echoes.flac"
 if [ -n "${SONIX_UI_TEST_SETTINGS:-}${SONIX_UI_TEST_TEXT:-}${SONIX_UI_TEST_LANGUAGE_CHANGE:-}${SONIX_UI_TEST_SERVICES:-}${SONIX_UI_TEST_RADIO:-}" ]; then # radios that answer, for their pages to show something
     export SONIX_BT_FAKE=1 SONIX_WIFI_FAKE=1
 fi
-timeout -k 5s 240s ./sonix_ui_test > "$SONIX_TEST_OUTPUT/run.log" 2>&1
+if [ -n "${SONIX_UI_TEST_PACED:-}" ]; then
+    SONIX_PACED_OUT="$SONIX_TEST_ROOT/sound" LD_PRELOAD="$SONIX_UI_TEST_PACED" timeout -k 5s 240s ./sonix_ui_test > "$SONIX_TEST_OUTPUT/run.log" 2>&1
+else
+    timeout -k 5s 240s ./sonix_ui_test > "$SONIX_TEST_OUTPUT/run.log" 2>&1
+fi
 if [ -n "${SONIX_UI_TEST_SHUFFLE:-}" ]; then # and what the next two starts bring back
     for start in restarted walk; do
         SONIX_UI_TEST_SHUFFLE=$start timeout -k 5s 60s ./sonix_ui_test > "$SONIX_TEST_OUTPUT/$start.log" 2>&1

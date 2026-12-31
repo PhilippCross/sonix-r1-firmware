@@ -18,7 +18,9 @@
 // (Up to 1.5.5 it was spelled "Zvuk", the same folder to the card, and a single track
 // went to its album's folder.)
 //
-// <music> is the first of the library scan's folders, else "Music". The file
+// <music>, and whether tracks and lists go by artist or by album instead, is the
+// listener's to say (saveplan.h); until then it is the first of the library scan's
+// folders, else "Music". The file
 // is the best the quality setting gets (FLAC unwrapped from its MP4), tagged
 // on its way to the card -- Vorbis comments in a FLAC, ID3v2.4 in an MP3 --
 // with the album's cover.jpg beside it. A track the cache holds complete in
@@ -55,10 +57,11 @@ bool zvukdl_local_episode(const zvuk_track_t *episode, char *out, size_t size);
 
 typedef struct {
 	bool active;
+	bool stopped; // all of it was called off
 	int done;
 	int failed;
 	int queued;
-	int percent; // of the file in progress, -1 unknown
+	int percent; // of the file in progress, or of the whole book, -1 unknown
 	char title[96];
 } zvukdl_status_t;
 void zvukdl_status(zvukdl_status_t *out);

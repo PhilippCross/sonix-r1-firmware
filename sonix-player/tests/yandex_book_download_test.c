@@ -72,14 +72,7 @@ bool gui_post(void (*cb)(void *), void *user) {
 	cb(user);
 	return true;
 }
-char **library_scan_folders(int *count) {
-	*count = 0;
-	return NULL;
-}
-void library_scan_folders_free(char **names, int count) {
-	(void)names;
-	(void)count;
-}
+#include "tests/saveplan_stub.inc"
 void podcastdl_safe_name(const char *s, const char *fallback, char *out, size_t size) { snprintf(out, size, "%s", s[0] ? s : fallback); }
 bool podcastimport_paths(const char *r, const char *service, const char *id, const char *show, const char *ep, const char *title, char *folder, size_t fs, char *base, size_t bs) {
 	(void)show;
@@ -282,6 +275,7 @@ int main(void) {
 	strcpy(queue[0].track.album_id, "55");
 	strcpy(queue[0].track.title, "Song");
 	strcpy(queue[0].book_folder, entry.book_folder);
+	queue[0].plan = PLAN;
 	queue[1] = entry;
 	status.active = true;
 	status.done = 0;
@@ -309,11 +303,11 @@ int main(void) {
 	episode.content_type = YANDEX_CONTENT_EPISODE;
 	char episode_path[512];
 	fail_podcast_tags = true;
-	assert(!save_track(&episode, false, 1, why, sizeof(why), episode_path, sizeof(episode_path)));
+	assert(!save_track(&episode, &PLAN, false, 1, why, sizeof(why), episode_path, sizeof(episode_path)));
 	snprintf(episode_path, sizeof(episode_path), "%s/Podcast/Show/Episode.mp3", card);
 	assert(access(episode_path, F_OK) != 0 && music_index_writes == 1);
 	fail_podcast_tags = false;
-	assert(save_track(&episode, false, 1, why, sizeof(why), episode_path, sizeof(episode_path)));
+	assert(save_track(&episode, &PLAN, false, 1, why, sizeof(why), episode_path, sizeof(episode_path)));
 	assert(access(episode_path, F_OK) == 0 && podcast_tags == 2 && music_index_writes == 1);
 	char episode_meta[600];
 	snprintf(episode_meta, sizeof(episode_meta), "%s.tags", episode_path);

@@ -21,7 +21,6 @@ storage_card_token_test stale: its generated test.c no longer compiles against s
 stream_metadata_jobs_test stale: the pattern it looks for in the source is gone (IndexError)
 streamrowart_test stale: the link against build_host objects fails
 # --- The test's own source list is missing files the code now needs.
-spotify_transport_test link: needs lang.c for tr()
 storage_handoff_test link: system.c now calls podcastdl_cancel()
 stream_metadata_state_test link: needs library_database_epoch()
 streaming_availability_test link: needs playbackplace_description()

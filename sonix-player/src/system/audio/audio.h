@@ -243,8 +243,8 @@ void audio_set_external_release_cb(bool (*cb)(void));
 
 // The same request, for a source that polls rather than registers: true once
 // local playback, or another external source, has asked for the output since
-// this one began. The metronome checks it between writes and gives the output
-// back.
+// this one began. A plugin's sound (pluginscreen.c) checks it between writes and
+// gives the output back.
 bool audio_external_wanted(void);
 
 bool audio_external_begin(int sample_rate, int channels, int bits);
@@ -258,13 +258,18 @@ bool audio_external_begin(int sample_rate, int channels, int bits);
 // keep the pace of 59.73 frames per second.
 bool audio_external_begin_latency(int sample_rate, int channels, int bits, int buffer_ms);
 
-// begin_latency() for a source that gives the output up to anyone: the
-// metronome. It does not share a PCM another source holds (that one is asked
+// begin_latency() for a source that gives the output up to anyone: the sound of a
+// plugin's screen. It does not share a PCM another source holds (that one is asked
 // back first, and false comes back if it is not), and a later begin() from any
 // other source sets audio_external_wanted() and waits for it to end before
 // opening its own.
 bool audio_external_begin_yielding(int sample_rate, int channels, int bits, int buffer_ms);
 int audio_external_write(const void *frames, int count);
+
+// How much of what was written has not come out of the headphones yet, in the
+// source's own frames: what a picture that follows the sound goes by. 0 when nothing
+// is open or the card does not say.
+int audio_external_delay(void);
 void audio_external_end(void);
 
 #endif // AUDIO_H

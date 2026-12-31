@@ -22,7 +22,6 @@ extern const lv_image_dsc_t icon_settings_developer;
 extern const lv_image_dsc_t icon_battery_warning;
 extern const lv_image_dsc_t icon_lyrics_search;
 extern const lv_image_dsc_t icon_minus;
-extern const lv_image_dsc_t icon_menu_metronome;
 extern const lv_image_dsc_t icon_chevron_left;
 extern const lv_image_dsc_t icon_chevron_right;
 extern const lv_image_dsc_t icon_check;
@@ -160,6 +159,7 @@ extern const lv_image_dsc_t icon_sd_card;
 extern const lv_image_dsc_t icon_sd_card_badge;
 extern const lv_image_dsc_t icon_download_badge;
 extern const lv_image_dsc_t icon_download;
+extern const lv_image_dsc_t icon_saving_arrow;
 extern const lv_image_dsc_t icon_wifi_off;
 extern const lv_image_dsc_t icon_folder_open;
 extern const lv_image_dsc_t icon_file_down;
@@ -193,7 +193,6 @@ extern const lv_image_dsc_t icon_qobuz_quality;
 extern const lv_image_dsc_t icon_log_out;
 extern const lv_image_dsc_t icon_swap_remap;
 extern const lv_image_dsc_t icon_save_state;
-extern const lv_image_dsc_t icon_load_state;
 extern const lv_image_dsc_t icon_loader_small;
 extern const lv_image_dsc_t icon_loader_big;
 extern const lv_image_dsc_t icon_airpods_hero;
@@ -269,7 +268,6 @@ extern const lv_image_dsc_t icon_menu_more;
 extern const lv_image_dsc_t icon_tiles_rearrange;
 extern const lv_image_dsc_t icon_tiles_remove;
 extern const lv_image_dsc_t icon_menu_dac;
-extern const lv_image_dsc_t icon_menu_gearboy;
 extern const lv_image_dsc_t icon_menu_flappy_bird;
 extern const lv_image_dsc_t icon_menu_books;
 extern const lv_image_dsc_t icon_menu_file_explorer;
@@ -278,7 +276,6 @@ extern const lv_image_dsc_t icon_menu_qobuz;
 extern const lv_image_dsc_t icon_menu_subsonic;
 extern const lv_image_dsc_t icon_menu_yandex;
 extern const lv_image_dsc_t icon_menu_spotify;
-extern const lv_image_dsc_t icon_menu_metronome_tile;
 extern const lv_image_dsc_t icon_search_tile;
 extern const lv_image_dsc_t icon_menu_music_tile;
 extern const lv_image_dsc_t icon_menu_all_tile;
@@ -303,7 +300,6 @@ extern const lv_image_dsc_t icon_menu_more_tile;
 extern const lv_image_dsc_t icon_menu_dac_tile;
 extern const lv_image_dsc_t icon_menu_bt_dac;
 extern const lv_image_dsc_t icon_menu_bt_dac_tile;
-extern const lv_image_dsc_t icon_menu_gearboy_tile;
 extern const lv_image_dsc_t icon_menu_flappy_bird_tile;
 extern const lv_image_dsc_t icon_menu_books_tile;
 extern const lv_image_dsc_t icon_menu_file_explorer_tile;
@@ -312,6 +308,8 @@ extern const lv_image_dsc_t icon_menu_qobuz_tile;
 extern const lv_image_dsc_t icon_menu_subsonic_tile;
 extern const lv_image_dsc_t icon_menu_yandex_tile;
 extern const lv_image_dsc_t icon_menu_spotify_tile;
+extern const lv_image_dsc_t icon_menu_plugins;
+extern const lv_image_dsc_t icon_menu_plugins_tile;
 extern const lv_image_dsc_t icon_quality_lossy;
 extern const lv_image_dsc_t icon_quality_cd;
 extern const lv_image_dsc_t icon_quality_hifi;
@@ -327,6 +325,8 @@ extern const lv_image_dsc_t icon_yandex_badge;
 // A tile glyph asks here for the same mark at the size a row was built
 // around; anything without a tile variant passes through unchanged.
 const lv_image_dsc_t *sx_glyph_normal(const lv_image_dsc_t *glyph);
+// A pair that comes from elsewhere: a plugin's, by its place among them.
+void sx_glyph_pair(int place, const lv_image_dsc_t *normal, const lv_image_dsc_t *tile);
 
 
 #endif // ICONS_H

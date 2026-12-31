@@ -1,5 +1,98 @@
 ﻿# Features
 
+## Plugins (1.6.1)
+
+- What the firmware has no room for lives on the card. The "Plugins" tile opens the shop:
+  the player reads the list from the project's page on GitHub and installs, updates and
+  removes from there. Every plugin can have a tile of its own on the Home screen, sixteen at
+  most; a tile whose card is out waits for it.
+- Two kinds: programs with pages of their own, which the player draws in its own look, and
+  engines behind a section that is already in the firmware (Spotify's).
+- The list and every package are signed (Ed25519); the firmware holds the public half of
+  the key. A forged list is dropped, a package has to match the list, and the files are
+  checked against the signed list again before a plugin is started.
+- A plugin runs for one page at a time, with limits on time, memory and output, and gets a
+  folder of its own for its data. Removing it takes both.
+- [docs/guides/PLUGINS.md](docs/guides/PLUGINS.md): for the listener, and how to write and
+  publish one. `tests/plugins_test.py`, `SONIX_UI_TEST_PLUGINS`.
+
+## The project's own plugins (1.6.1)
+
+- A plugin may have a screen of its own: a program that draws into memory it shares with the
+  player, has all fingers, the side buttons and the sound until it ends. When it dies or
+  hangs, the player goes on. A track is paused when the program's first sound is to be
+  played, not before. `src/system/plugins/pluginscreen.h`, `plugins/sdk/sonix.h`.
+- **Game Boy** left the firmware and does about half the work it did, with the same picture
+  and sound in 1114 games. **NES**, **Mega Drive** and **SNES** came beside it. All of them
+  can be held upright and lying, keep the cartridge's own saves and states in `Games/Saves`,
+  and read .zip files; the list has the last games played on top.
+- **Video**: MP4, AVI and MKV up to 1280 x 720, at their best as a PSP has them. The sound is
+  the clock and has a thread of its own; when the processor is not enough it is the picture
+  that gives something up. Up to a second of pictures is kept ready, so that a scene that
+  takes longer to decode than to show is over before it shows, and H.264 is decoded by code
+  written for this processor. Subtitles from the file or from an .srt; the list goes on with
+  what was begun and with the next part of a series.
+- **Statistics** of what was listened to: by day, month and year, by hour of the week,
+  artists, albums, genres, records of one's own. They come from a log the player keeps
+  only while a plugin asks for it, and which goes nowhere.
+- **Metronome**, with its settings and its place on the Home screen taken over.
+- `make plugins`, `make plugins-device`; `SONIX_UI_TEST_PLUGINS_OWN`,
+  `tests/console_probe.c`, `tests/film_probe.c`. None of them was measured on a real player
+  yet.
+
+## Gamepads (1.6.1)
+
+- A gamepad is paired where headphones are, and drives the programs with a screen of their
+  own: the emulators with the menu over the game, and the film. Fingers go on working; the
+  buttons on the glass go away when the pad is used first.
+- The kernel takes all of them by one general driver, which only counts buttons. What each
+  number means is known for Sony's, Microsoft's, Nintendo's and 8BitDo's pads and for those
+  that count like them; the cross may be an axis, a hat or four buttons, the left stick does
+  as well. A pad that counts otherwise is taught on its page: Bluetooth, "Gamepad buttons",
+  which also shows what is pressed. That is kept for each model.
+- `src/system/input/gamepad.h`, `src/gui/bluetooth/gamepadpage.c`, `SONIX_PAD` in
+  `plugins/sdk/sonix.h`; `tests/gamepad_test.c`, `SONIX_UI_TEST_PLUGINS_OWN=gamepad`. Tried
+  with made-up pads only, not with a real one. One player at a time; the player's own pages
+  do not listen to it.
+
+## Spotify, as a plugin (1.6.1)
+
+- The engine (librespot 0.8.0, one static file of 5.6 MB) is installed on the card from
+  "Plugins"; with it Spotify is among the services of Streaming. Liked songs, playlists,
+  search, playback with covers and ReplayGain. Premium is required, nothing is saved for
+  listening offline.
+- Signing in is done from the phone: the player shows up among the devices of the Spotify
+  app, and choosing it there passes the sign-in on. No password is typed on the player.
+  The page says what it waits for, what went wrong, and tries again on a press; leaving it
+  calls the sign-in off. A `spotify-credentials.json` made on a computer still works.
+- The exchange with the phone and the announcing on the network are the engine's own, over
+  IPv4: the player's kernel has no IPv6, which librespot's needs.
+- "Leave" ends playback, the engine and the sign-in, and clears what was browsed.
+- A card that the system mounted without leave to run programs is remounted with it, or no
+  plugin would start.
+- [docs/guides/SPOTIFY.md](docs/guides/SPOTIFY.md). `SONIX_UI_TEST_SPOTIFY`,
+  `SONIX_UI_TEST_SPOTIFY_SIGNIN` with `tools/spotify_mock.py`; `spotify-engine/check.py`
+  asks a built engine from outside. A real Premium account has not been tried.
+
+## Where music from the services is saved (1.6.1)
+
+- "Saving tracks" in the settings: the folder of the card everything goes into (`Music`
+  at first; chosen from the folders there are, a new one can be made on the spot), and
+  how tracks are laid out in it, each service in a folder of its own:
+  together, `Music/yandex/<Artist> - <Title>.flac`;
+  by artist, `Music/yandex/<Artist>/<Artist> - <Title>.flac`, the first of them when
+  there are several; or by album, `Music/yandex/<Artist>/<Album (Year)>/01 - <Title>.flac`.
+  An example of the path is under the choice.
+- A list keeps its folder. With "A folder for a playlist" off its tracks are laid out
+  like the others, and the order is kept as a playlist of the player's own.
+- An album saved whole is always `<Artist>/<Album (Year)>`. What was saved before stays
+  where it is and is known as saved. The page says so when the library's scan is limited
+  to folders the chosen one is not in; the folders of the audiobooks and the podcasts
+  cannot be chosen.
+- A ring in the status bar fills while anything is being saved -- a track, an album, a
+  list, a book, all of it together -- closes at 100 % and goes away. It never turns back.
+- `tests/saveplan_test.c`, `SONIX_UI_TEST_SAVE_LAYOUT`.
+
 ## Lists of Yandex Music and Zvuk on the card (after 1.5.5)
 
 - Liked tracks and playlists of both services, and Yandex Music's chart and all tracks
@@ -742,7 +835,8 @@ Release image, hardware coverage and remaining limitations: `docs/history/releas
   native and Ogg FLAC internet radio.
 - LRCLIB lookup and explicit local `.lrc` saving; JPEG/PNG/GIF viewing in Files.
   Searches and image decoding run outside the GUI thread.
-- Numeric PEQ Gain/Q entry and a metronome under More, using Graphite controls.
+- Numeric PEQ Gain/Q entry using Graphite controls. (The metronome under More is a
+  plugin now.)
 - Automatic network time with optional HTTPS zone discovery (off by default),
   Czech keyboard/translation, and 1% quick-panel brightness minimum.
 - R1 recovery preparation wizard with verified backups and separate repair

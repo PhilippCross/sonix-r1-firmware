@@ -73,3 +73,5 @@ sonix-player/build_test/
 *.pre-*
 *.broken-*
 *.new-*
+sonix-player/build_plugins/
+sonix-player/ffmpeg-plugin/

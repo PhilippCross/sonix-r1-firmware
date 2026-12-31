@@ -52,6 +52,7 @@ typedef struct {
 	bool hid;			  // advertises HID or the Human Interface Device service:
 						  // a remote control, a keyboard, a mouse -- a device
 						  // with nothing to play through
+	bool gamepad;		  // by its class or its appearance, so before its services are read
 	unsigned cod;		  // class of device, 0 when bluez has none (every LE-only device)
 	int rssi;			  // 0 when bluez does not have one
 } btstack_device_t;

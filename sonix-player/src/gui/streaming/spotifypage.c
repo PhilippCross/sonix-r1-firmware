@@ -4,6 +4,7 @@
 #include "src/gui/shell/keyboard.h"
 #include "src/gui/shell/searchfield.h"
 #include "src/gui/shell/settingsrow.h"
+#include "src/gui/shell/spinner.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/sx_card.h"
 #include "src/gui/shell/sx_row.h"
@@ -17,6 +18,7 @@
 #include "src/gui/streaming/svcui.h"
 #include "src/system/core/json.h"
 #include "src/system/core/lang.h"
+#include "src/system/device/sysinfo.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/playlist.h"
 #include "src/system/playback/sleeptimer.h"
@@ -54,7 +56,8 @@ static int depth = -1;
 static unsigned revision;
 static atomic_bool busy;
 static atomic_uint active_request;
-static lv_obj_t *navigation, *sign_in_card, *continue_card, *account_note, *search_button;
+static lv_obj_t *navigation, *sign_in_card, *import_card, *continue_card, *account_note, *account_card, *search_button;
+static lv_obj_t *signin_screen, *signin_spin, *signin_status, *signin_note, *signin_again;
 static void load_page(void);
 static void open_view(const char *op, const char *id, const char *query, const char *name, bool nested);
 
@@ -374,14 +377,136 @@ static void check_import(lv_event_t *e) {
 	if (!cardimport_busy("spotify")) // a file that is there answers for itself
 		sx_toast(tr("spotify_no_import"));
 }
+
+// ---------------------------------------------------------------------------
+// signing in from the phone, and out
+// ---------------------------------------------------------------------------
+
+static void home_loaded(lv_event_t *e);
+
+static void signin_show(const char *status, const char *note, bool waiting) {
+	lv_label_set_text(signin_status, status);
+	lv_label_set_text(signin_note, note);
+	lv_obj_set_hidden(signin_note, !note[0]);
+	lv_obj_set_hidden(signin_spin, !waiting);
+	lv_obj_set_hidden(signin_again, waiting);
+}
+
+static void signin_step(spotify_signin_t step, const char *error) {
+	switch (step) {
+	case SPOTIFY_SIGNIN_WAITING:
+		signin_show(tr("spotify_signin_waiting"), "", true);
+		break;
+	case SPOTIFY_SIGNIN_CHECKING:
+		signin_show(tr("spotify_signin_checking"), tr("spotify_signin_phone_says"), true);
+		break;
+	case SPOTIFY_SIGNIN_DONE:
+		sx_toast(tr("spotify_signin_done"));
+		if (lv_screen_active() == signin_screen)
+			switch_screen_return_to(home);
+		break;
+	case SPOTIFY_SIGNIN_FAILED:
+		signin_show(tr(error[0] ? spotify_error_key(error) : "spotify_signin_failed"), "", false);
+		break;
+	}
+}
+
+static void signin_start(void) {
+	const char *name = sysinfo_device_name();
+	signin_show(tr("spotify_signin_starting"), "", true);
+	if (!spotify_signin_begin(name[0] ? name : "Sonix", signin_step))
+		signin_step(SPOTIFY_SIGNIN_FAILED, "");
+}
+
+static void signin_open(lv_event_t *e) {
+	(void)e;
+	if (switcher_back_drag_active())
+		return;
+	switch_screen(signin_screen);
+	signin_start();
+}
+static void signin_repeat(lv_event_t *e) {
+	(void)e;
+	signin_start();
+}
+static void signin_left(lv_event_t *e) {
+	(void)e;
+	spotify_signin_cancel();
+}
+
+static void forget_views(void) {
+	if (busy) {
+		active_request = spotify_browse_begin();
+		busy = false;
+		lv_obj_set_hidden(spinner, true);
+	}
+	for (int i = 0; i < VIEW_MAX; i++) {
+		free(views[i].items);
+		memset(&views[i], 0, sizeof(views[i]));
+	}
+	depth = -1;
+	svclist_set_count(list, 0, false);
+}
+static void do_sign_out(void *user) {
+	(void)user;
+	spotify_sign_out();
+	forget_views();
+	home_loaded(NULL);
+}
+static void sign_out(lv_event_t *e) {
+	(void)e;
+	if (!switcher_back_drag_active())
+		svcui_ask_sign_out("Spotify", "", do_sign_out);
+}
+
 static void home_loaded(lv_event_t *e) {
 	(void)e;
 	bool signed_in = spotify_logged_in();
 	lv_obj_set_hidden(navigation, !signed_in);
+	lv_obj_set_hidden(account_card, !signed_in);
 	lv_obj_set_hidden(sign_in_card, signed_in);
+	lv_obj_set_hidden(import_card, signed_in);
 	lv_obj_set_hidden(search_button, !signed_in);
 	lv_obj_set_hidden(account_note, !signed_in);
 	lv_obj_set_hidden(continue_card, depth < 0);
+	sx_card_nav_group_settle(navigation);
+}
+
+static void build_signin(void) {
+	signin_screen = lv_obj_create(NULL);
+	lv_obj_add_style(signin_screen, &theme_style_screen, 0);
+	settingsrow_title(signin_screen, cfg, "spotify_signin_title");
+	lv_obj_t *column = svcui_column(signin_screen, cfg);
+	lv_obj_t *card = sx_card_create(column);
+	sx_card_title(card, tr("spotify_signin_phone"));
+	const char *name = sysinfo_device_name();
+	char steps[1024];
+	lv_snprintf(steps, sizeof(steps), tr("spotify_signin_steps"), name[0] ? name : "Sonix");
+	lv_label_set_long_mode(sx_card_subtitle(card, steps, false), LV_LABEL_LONG_WRAP);
+	card = sx_card_create(column);
+	lv_obj_set_hidden(lv_obj_get_child(card, 0), true); // no title: the line below is what it says
+	lv_obj_t *row = lv_obj_create(card);
+	lv_obj_remove_style_all(row);
+	lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+	lv_obj_set_scrollable(row, false);
+	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_style_pad_column(row, 14, 0);
+	signin_spin = spinner_create(row, &icon_loader_small);
+	signin_status = lv_label_create(row);
+	lv_label_set_long_mode(signin_status, LV_LABEL_LONG_WRAP);
+	lv_obj_set_flex_grow(signin_status, 1);
+	lv_obj_add_style(signin_status, &theme_style_text, 0);
+	lv_obj_set_style_text_font(signin_status, &font_ui_24, 0);
+	signin_note = lv_label_create(card);
+	lv_label_set_long_mode(signin_note, LV_LABEL_LONG_WRAP);
+	lv_obj_set_width(signin_note, lv_pct(100));
+	lv_obj_add_style(signin_note, &sx_style_text2, 0);
+	lv_obj_set_style_text_font(signin_note, &font_ui_20, 0);
+	signin_again = lv_obj_get_parent(sx_card_action(card, tr("stream_retry"), signin_repeat, NULL));
+	lv_obj_add_event_cb(signin_screen, signin_left, LV_EVENT_SCREEN_UNLOADED, NULL);
+	switcher_attach_back_gesture(column);
+	switcher_attach_back_gesture(signin_screen);
 }
 
 static void build(void) {
@@ -400,10 +525,18 @@ static void build(void) {
 	lv_obj_t *card = sx_card_create(column);
 	sign_in_card = card;
 	sx_card_title(card, "Spotify Premium");
-	sx_card_subtitle(card, tr("spotify_sign_in"), false);
-	sx_card_action(card, tr("spotify_check_import"), check_import, NULL);
+	lv_label_set_long_mode(sx_card_subtitle(card, tr("spotify_signin_about"), false), LV_LABEL_LONG_WRAP);
+	sx_card_action(card, tr("spotify_signin_phone"), signin_open, NULL);
+	import_card = sx_card_create(column);
+	sx_card_title(import_card, tr("spotify_signin_file"));
+	lv_label_set_long_mode(sx_card_subtitle(import_card, tr("spotify_sign_in"), false), LV_LABEL_LONG_WRAP);
+	sx_card_action(import_card, tr("spotify_check_import"), check_import, NULL);
+	account_card = sx_card_create(column);
+	sx_card_title(account_card, "Spotify Premium");
+	sx_card_action(account_card, tr("leave"), sign_out, NULL);
 	account_note = svcui_note(column, tr("spotify_read_only"));
 	lv_obj_add_event_cb(home, home_loaded, LV_EVENT_SCREEN_LOADED, NULL);
+	build_signin();
 	home_loaded(NULL);
 	switcher_attach_back_gesture(home);
 	player_sheet_attach_drag(column, true);
@@ -444,8 +577,21 @@ static void *open_album(const char *id, const char *name) {
 	open_view("album", id, NULL, name, false);
 	return list_screen;
 }
+// An account from the file on the card, while this page is in front.
+static void imported_async(void *user) {
+	(void)user;
+	if (home)
+		home_loaded(NULL);
+}
+static void import_listener(const char *service, cardimport_result_t result, const char *message) {
+	(void)message;
+	if (result == CARDIMPORT_OK && strcmp(service, "spotify") == 0)
+		gui_post(imported_async, NULL);
+}
+
 void spotifypage_init(gui_config_t *config) {
 	cfg = config;
+	cardimport_add_listener(import_listener);
 	const stream_provider_gui_t gui = {.open_album = open_album};
 	stream_provider_attach_gui("spotify", &gui);
 }

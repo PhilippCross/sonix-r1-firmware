@@ -157,18 +157,12 @@ Then put the files back in the rootfs, repack and flash.
 
 ### What the player does with it
 
-`src/system/gearboy/gbinput.c` is the only consumer. LVGL's evdev driver is a
-pointer device - one contact, one position - so while a game runs the panel
-changes owner: `panel_touch_enable(false)` parks LVGL's indev, the emulator
-opens the same node itself and reads the multitouch protocol, tracking up to
-five contacts. On exit everything goes back.
-
-With an unpatched driver the emulator says so in the log and falls back to one finger at a
-time:
-
-```
-gearboyplay: single-finger controls (multitouch not available)
-```
+`src/system/plugins/glass.c` is the only consumer. LVGL's evdev driver is a
+pointer device - one contact, one position - so while a plugin has the whole
+screen (a game, a film) the panel changes owner: `panel_touch_enable(false)`
+parks LVGL's indev, and the same node is read in the multitouch protocol,
+tracking up to five contacts, which the plugin's program is told about. When it
+ends everything goes back.
 
 Everything else in the player is single-touch by design and is unaffected
 either way.

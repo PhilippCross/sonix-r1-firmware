@@ -11,8 +11,8 @@
 //   <music>/<service>/<Artist - Title>.<ext>              a track on its own
 //   <music>/<service>/<Playlist>/<Artist - Title>.<ext>   the tracks of a list
 //
-// Such a folder holds tracks of many albums, so there is no cover.jpg in it: the
-// cover goes into each file. And it is played in the order of the list, not of the
+// (or by artist, or by album: saveplan.h). Such a folder holds tracks of many albums, so
+// there is no cover.jpg in it: the cover goes into each file. And it is played in the order of the list, not of the
 // albums the tracks come from: that order is <Playlist>/<Playlist>.m3u8, an ordinary
 // playlist for a computer, and what folderorder.c goes by here.
 //
@@ -38,12 +38,14 @@ bool streamsave_is_png(const void *image, size_t len);
 // Whether FLAC metadata blocks (headers included) have a picture among them.
 bool streamsave_has_picture(const uint8_t *blocks, size_t len);
 
-// The order of a folder, written as its tracks come. begin() starts it over, add()
-// adds the file `path` inside the folder, and end() puts it in place -- unless it is
-// not `whole` and the one there knows more tracks, from an earlier time.
-void streamsave_order_begin(const char *folder);
-void streamsave_order_add(const char *folder, const char *path, const char *artist, const char *title, int seconds);
-void streamsave_order_end(const char *folder, bool whole);
+// The list of a folder: <folder>/<its name>.m3u8.
+void streamsave_order_file(const char *folder, char *out, size_t size);
+// The order of a list, written into `file` as its tracks come. begin() starts it over,
+// add() adds the track at `path` by its way from there, and end() puts it in place --
+// unless it is not `whole` and the one there knows more tracks, from an earlier time.
+void streamsave_order_begin(const char *file);
+void streamsave_order_add(const char *file, const char *path, const char *artist, const char *title, int seconds);
+void streamsave_order_end(const char *file, bool whole);
 
 // Where names[i] stands in the folder's list, from 1; 0: not in it. False when the
 // folder has no such list -- an .m3u8 somebody else put there is not one.

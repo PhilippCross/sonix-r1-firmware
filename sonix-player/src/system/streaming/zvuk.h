@@ -63,6 +63,7 @@ typedef struct {
 	char artist_id[ZVUK_ID_MAX]; // its first artist
 	char title[ZVUK_TITLE_MAX];
 	char artist[ZVUK_NAME_MAX];
+	uint8_t artist_first; // how much of `artist` is the first of several; 0: all of it
 	char album[ZVUK_TITLE_MAX];
 	char cover[ZVUK_URL_MAX]; // a full https:// URL, see zvuk_cover_url()
 	int duration;			  // seconds

@@ -26,6 +26,8 @@
 #include "src/system/library/mp4flac.h"
 #include "src/system/net/http.h"
 #include "src/system/streaming/podcastdl.h"
+#include "src/system/streaming/savelist.h"
+#include "src/system/streaming/saveplan.h"
 #include "src/system/streaming/streamsave.h"
 #include "src/system/streaming/yandexcache.h"
 #include "src/system/streaming/yandexsaved.h"
@@ -45,7 +47,8 @@ typedef struct {
 	bool book;
 	char book_folder[AUDIOBOOKDB_FOLDER_MAX];
 	yandex_track_t track;
-	bool loose;			// a track by itself: straight into the service's folder
+	saveplan_t plan;	// where it goes, as it was set when it was asked for
+	bool loose;			// a track by itself, not one of an album
 	yandexlist_t *list; // a whole list, the entry's own copy; `track.title` its name
 	int at;				// how far into it
 	int bad;			// tracks in a row that did not come
@@ -67,6 +70,8 @@ static unsigned generation; // raised by every cancel: work from before it stops
 static yandexdl_status_t status;
 static void (*listener)(yandexdl_event_t, int, const char *);
 static char list_name[YANDEX_TITLE_MAX]; // the list being worked on, "" when none
+static int list_rest;					 // its tracks after the one in hand
+static int part_at, part_count;			 // the part in hand of a book of several, else 0, 0
 
 void yandexdl_set_listener(void (*cb)(yandexdl_event_t event, int count, const char *text)) { listener = cb; }
 
@@ -83,7 +88,7 @@ static void tell(yandexdl_event_t event, int count, const char *text) {
 // How many tracks are still to come, under the lock. An album not yet asked for its
 // tracks counts as one.
 static int waiting(void) {
-	int count = 0;
+	int count = list_rest;
 	for (int i = 0; i < queue_len; i++) {
 		count += queue[i].list ? yandexlist_count(queue[i].list) - queue[i].at : 1;
 	}
@@ -93,19 +98,12 @@ static int waiting(void) {
 // The card is there and may be written: not pulled, not handed to a computer.
 static bool card_usable(void) { return root[0] && storage_card_attached() && !usb_storage_active() && storage_sd_writable(); }
 
-// <card>/<the first scan folder, else Music>.
-static void music_root(const char *card_root, char *out, size_t size) {
-	int count = 0;
-	char **names = library_scan_folders(&count);
-	const char *folder = "Music";
-	for (int i = 0; i < count; i++) {
-		if (names[i] && names[i][0]) {
-			folder = names[i];
-			break;
-		}
+// How far the entry in hand has got, by how far its file has; under the lock.
+static void set_percent(int of_file) {
+	status.percent = of_file > 100 ? 100 : of_file;
+	if (part_count > 1) {
+		status.percent = (part_at * 100 + (of_file > 0 ? status.percent : 0)) / part_count;
 	}
-	snprintf(out, size, "%s/%s", card_root, folder);
-	library_scan_folders_free(names, count);
 }
 
 static bool make_dirs(const char *card_root, const char *path) {
@@ -907,10 +905,7 @@ static bool meta_ok;
 static void progress_cb(long written, long total, void *user) {
 	unsigned asked = (unsigned)(uintptr_t)user;
 	pthread_mutex_lock(&lock);
-	status.percent = total > 0 ? (int)((long long)written * 100 / total) : -1;
-	if (status.percent > 100) {
-		status.percent = 100;
-	}
+	set_percent(total > 0 ? (int)((long long)written * 100 / total) : -1);
 	bool stale = asked != generation;
 	pthread_mutex_unlock(&lock);
 	if (stale || !storage_card_attached() || usb_storage_active()) {
@@ -1081,9 +1076,10 @@ static bool loose_name(const yandex_track_t *t, const char *folder, char *base, 
 	}
 }
 
-// `loose_folder`: NULL for a track of an album (its own folders), else the folder it
-// goes into by itself (streamsave.h).
-static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const char *card_root, const char *loose_folder, const char *book_folder, int book_order, const book_source_t *prepared, char *saved_out, size_t saved_size, char *why, size_t why_size) {
+// `service`: the service's folder, NULL for a part of a book. `loose_folder`: NULL for a
+// track that goes with its album (its own folders), else the folder it goes into by
+// itself (streamsave.h, saveplan.h). `saved_out`, when not NULL: the file.
+static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const char *card_root, const char *service, const char *loose_folder, const char *book_folder, int book_order, const book_source_t *prepared, char *saved_out, size_t saved_size, char *why, size_t why_size) {
 	why[0] = '\0';
 	if (!save_allowed(asked, why, why_size)) {
 		return false;
@@ -1146,9 +1142,8 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 	if (book_folder && have_meta && meta.track_count == 1)
 		snprintf(tags.title, sizeof(tags.title), "%s", meta.title);
 
-	// <music>/yandex/<album artist>/<album (year)>/<NN - title>
-	char music[600], artist_dir[160], album_dir[200], album_name[220], base[220], title[200];
-	music_root(card_root, music, sizeof(music));
+	// <service>/<album artist>/<album (year)>/<NN - title>
+	char artist_dir[160], album_dir[200], album_name[220], base[220], title[200];
 	podcastdl_safe_name(tags.album_artist, "Unknown Artist", artist_dir, sizeof(artist_dir));
 	if (tags.year > 0) {
 		snprintf(album_name, sizeof(album_name), "%.180s (%d)", tags.album, tags.year);
@@ -1164,10 +1159,12 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 	} else {
 		snprintf(base, sizeof(base), "%s", title);
 	}
-	char folder[1024];
-	char service[700];
-	streamsave_folder(music, LIBRARY_FOLDER, service, sizeof(service));
-	snprintf(folder, sizeof(folder), "%.640s/%s/%s", service, artist_dir, album_dir);
+	char folder[1024] = "";
+	if (service) {
+		char artist_folder[800];
+		streamsave_folder(service, artist_dir, artist_folder, sizeof(artist_folder));
+		streamsave_folder(artist_folder, album_dir, folder, sizeof(folder));
+	}
 	if (book_folder) {
 		snprintf(folder, sizeof(folder), "%s", book_folder);
 		snprintf(base, sizeof(base), "%04d-%s", book_order, t->id);
@@ -1210,6 +1207,9 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 				}
 			} else {
 				remember(t, &tags, have_meta ? meta.track_count : 0, existing);
+				if (saved_out) {
+					snprintf(saved_out, saved_size, "%s", existing);
+				}
 			}
 			return true;
 		}
@@ -1219,6 +1219,9 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		char tail[380];
 		snprintf(tail, sizeof(tail), "/%s/%s/", artist_dir, album_dir);
 		if (strstr(local, tail)) {
+			if (saved_out) {
+				snprintf(saved_out, saved_size, "%s", local);
+			}
 			return true;
 		}
 	}
@@ -1290,7 +1293,7 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		}
 		status.title[cut] = '\0';
 	}
-	status.percent = 0;
+	set_percent(0);
 	pthread_mutex_unlock(&lock);
 	printf("yandexdl: %s -> %s (%s)\n", t->id, path, cached[0] ? "from the cache" : file.codec);
 
@@ -1359,19 +1362,12 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		if (book_folder && prepared && !book_card_current(card_root, prepared->epoch))
 			return false;
 		remove(part);
-		// The folders this file would have been the first in: rmdir only
-		// takes them when they are empty.
+		// The folders this file would have been the first in, up to the service's:
+		// rmdir only takes them when they are empty.
 		char parent[1024];
 		snprintf(parent, sizeof(parent), "%s", folder);
-		for (int up = 0; up < (book_folder ? 0 : loose ? 2 : 3); up++) {
-			if (rmdir(parent) != 0) {
-				break;
-			}
-			char *slash = strrchr(parent, '/');
-			if (!slash) {
-				break;
-			}
-			*slash = '\0';
+		for (int up = 0; service && up < 3 && rmdir(parent) == 0 && strcmp(parent, service) != 0; up++) {
+			*strrchr(parent, '/') = '\0';
 		}
 		if (!why[0]) {
 			snprintf(why, why_size, "%s", tr("download_failed"));
@@ -1399,7 +1395,7 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 		if (!copy || !loose) {
 			remember(t, &tags, have_meta ? meta.track_count : 0, path);
 		}
-		if (saved_out && loose) {
+		if (saved_out) {
 			snprintf(saved_out, saved_size, "%s", path);
 		}
 	} else if (saved_out) {
@@ -1412,39 +1408,27 @@ static bool save_track_pinned_to(const yandex_track_t *t, unsigned asked, const 
 	return true;
 }
 
-// <music>/yandex, or the folder of a list in it.
-static void loose_folder(const char *card_root, const char *title, char *out, size_t size) {
-	char music[600], service[700], name[200];
-	music_root(card_root, music, sizeof(music));
-	streamsave_folder(music, LIBRARY_FOLDER, service, sizeof(service));
-	if (title) {
-		streamsave_list_name(title, name, sizeof(name));
-		snprintf(out, size, "%s/%s", service, name);
-	} else {
-		snprintf(out, size, "%s", service);
-	}
-}
-
 // ---------------------------------------------------------------------------
 // the worker
 // ---------------------------------------------------------------------------
 
-static bool save_track(const yandex_track_t *t, bool loose, unsigned asked, char *why, size_t why_size, char *saved, size_t saved_size) {
+static bool save_track(const yandex_track_t *t, const saveplan_t *plan, bool loose, unsigned asked, char *why, size_t why_size, char *saved, size_t saved_size) {
 	char card_root[sizeof(root)];
 	int pin = storage_pin_card(card_root, sizeof(card_root));
 	if (pin < 0) {
 		snprintf(why, why_size, "%s", tr("download_no_card"));
 		return false;
 	}
-	char folder[1024];
-	loose_folder(card_root, NULL, folder, sizeof(folder));
-	bool ok = save_track_pinned_to(t, asked, card_root, loose ? folder : NULL, NULL, 0, NULL, saved, saved_size, why, why_size);
+	char service[700], folder[1024];
+	saveplan_service(plan, card_root, LIBRARY_FOLDER, service, sizeof(service));
+	loose = loose && saveplan_track_folder(plan, service, t->artist, t->artist_first, folder, sizeof(folder));
+	bool ok = save_track_pinned_to(t, asked, card_root, service, loose ? folder : NULL, NULL, 0, NULL, saved, saved_size, why, why_size);
 	close(pin);
 	return ok;
 }
 
-// The next track of a list, into the list's folder. True when the list is done with,
-// for whatever reason; `why` says it when it was cut short.
+// The next track of a list, into the list's folder or where a track by itself goes. True
+// when the list is done with, for whatever reason; `why` says it when it was cut short.
 static bool save_list_track(entry_t *e, unsigned asked, char *id, size_t id_size, char *why, size_t why_size) {
 	why[0] = id[0] = '\0';
 	yandex_track_t *t = malloc(sizeof(*t));
@@ -1456,18 +1440,27 @@ static bool save_list_track(entry_t *e, unsigned asked, char *id, size_t id_size
 		snprintf(why, why_size, "%s", tr("download_no_card"));
 		return true;
 	}
-	char folder[1024], path[1300] = "";
-	loose_folder(card_root, e->track.title, folder, sizeof(folder));
+	char service[700], folder[1024], order[1300], path[1300] = "";
+	saveplan_service(&e->plan, card_root, LIBRARY_FOLDER, service, sizeof(service));
+	if (e->plan.list_folder) {
+		char name[200];
+		streamsave_list_name(e->track.title, name, sizeof(name));
+		streamsave_folder(service, name, folder, sizeof(folder));
+		streamsave_order_file(folder, order, sizeof(order));
+	} else {
+		savelist_file(card_root, LIBRARY_FOLDER, e->track.title, order, sizeof(order));
+	}
 	if (e->at == 0) {
-		streamsave_order_begin(folder);
+		streamsave_order_begin(order);
 	}
 	bool room = streamsave_room(card_root);
 	bool have = room && (yandexlist_track(e->list, e->at, t) || (yandexlist_fetch_page(e->list, e->at / YANDEXLIST_PAGE) > 0 && yandexlist_track(e->list, e->at, t)));
 	// Not to be had, or not music: passed over, not a failure of the network.
 	bool wanted = have && t->available && t->content_type != YANDEX_CONTENT_EPISODE && t->content_type != YANDEX_CONTENT_AUDIOBOOK;
-	bool ok = wanted && save_track_pinned_to(t, asked, card_root, folder, NULL, 0, NULL, path, sizeof(path), why, why_size);
+	bool loose = e->plan.list_folder || (wanted && saveplan_track_folder(&e->plan, service, t->artist, t->artist_first, folder, sizeof(folder)));
+	bool ok = wanted && save_track_pinned_to(t, asked, card_root, service, loose ? folder : NULL, NULL, 0, NULL, path, sizeof(path), why, why_size);
 	if (ok && path[0]) {
-		streamsave_order_add(folder, path, t->artist, t->title, t->duration);
+		streamsave_order_add(order, path, t->artist, t->title, t->duration);
 		snprintf(id, id_size, "%s", t->id);
 	} else if (wanted || !have) {
 		fprintf(stderr, "yandexdl: %s of the list not saved: %s\n", have ? t->id : "a track", have ? why : yandex_last_error());
@@ -1483,8 +1476,10 @@ static bool save_list_track(entry_t *e, unsigned asked, char *id, size_t id_size
 	e->bad = ok || (have && !wanted) ? 0 : e->bad + 1;
 	bool whole = e->at >= total;
 	bool done = whole || !current || !room || e->bad >= LIST_BAD_MAX;
-	if (done) {
-		streamsave_order_end(folder, whole);
+	if (done && e->plan.list_folder) {
+		streamsave_order_end(order, whole);
+	} else if (done) {
+		savelist_publish(order, whole);
 	}
 	if (!room) {
 		snprintf(why, why_size, "%s", tr("card_full"));
@@ -1653,6 +1648,10 @@ static bool save_book(const entry_t *entry, unsigned asked, char *book_path,
   meta_ok = true;
   for (int i = 0; i < n; i++) {
     book_source_t source;
+    pthread_mutex_lock(&lock);
+    part_at = i;
+    part_count = n;
+    pthread_mutex_unlock(&lock);
     if (!save_allowed(asked, why, why_size))
       goto done;
     if (!book_source(&tracks[i], &source)) {
@@ -1679,7 +1678,7 @@ static bool save_book(const entry_t *entry, unsigned asked, char *book_path,
       snprintf(source.cached, sizeof(source.cached), "/proc/self/fd/%d/%.460s",
                pin, relative);
     }
-    bool saved = save_track_pinned_to(&tracks[i], asked, card_root, NULL, anchored,
+    bool saved = save_track_pinned_to(&tracks[i], asked, card_root, NULL, NULL, anchored,
                                       i + 1, &source, filename,
                                       sizeof(filename), why, why_size);
     close(
@@ -1746,7 +1745,8 @@ static void *worker_main(void *arg) {
 	bool music_dirty = false;
 	unsigned destinations = 0;
 	char books_where[AUDIOBOOKDB_FOLDER_MAX] = "";
-	char list_where[YANDEX_TITLE_MAX + 2] = ""; // "/<list>", when a list is all that was saved
+	char list_where[YANDEX_TITLE_MAX] = ""; // the list, when a list is all that was saved
+	saveplan_t plan = {0};
 	unsigned batch_generation = 0;
 	for (;;) {
 		pthread_mutex_lock(&lock);
@@ -1756,11 +1756,15 @@ static void *worker_main(void *arg) {
 		}
 		entry_t e = queue[0];
 		memmove(queue, queue + 1, (size_t)(--queue_len) * sizeof(*queue));
-		status.queued = waiting() + (e.list ? yandexlist_count(e.list) - e.at - 1 : 0);
+		list_rest = e.list ? yandexlist_count(e.list) - e.at - 1 : 0;
+		part_at = part_count = 0;
+		status.percent = -1;
+		status.queued = waiting();
 		snprintf(list_name, sizeof(list_name), "%s", e.list ? e.track.title : "");
 		running = true;
 		unsigned asked = generation;
 		pthread_mutex_unlock(&lock);
+		plan = e.plan;
 		if (batch_generation != asked) {
 			music_dirty = false;
 			destinations = 0;
@@ -1770,9 +1774,7 @@ static void *worker_main(void *arg) {
 		if (e.list) {
 			char why[256], id[YANDEX_ID_MAX];
 			bool done = save_list_track(&e, asked, id, sizeof(id), why, sizeof(why));
-			char name[200];
-			streamsave_list_name(e.track.title, name, sizeof(name));
-			snprintf(list_where, sizeof(list_where), "/%s", name);
+			snprintf(list_where, sizeof(list_where), "%s", e.track.title);
 			if (id[0]) {
 				music_dirty = true;
 				tell(YANDEXDL_SAVED, 1, id);
@@ -1788,6 +1790,7 @@ static void *worker_main(void *arg) {
 				queue[0] = e;
 				queue_len++;
 			}
+			list_rest = 0;
 			pthread_mutex_unlock(&lock);
 			if (!grown) {
 				yandexlist_free(e.list);
@@ -1862,6 +1865,7 @@ static void *worker_main(void *arg) {
 					if (tracks[i].available) {
 						memset(&queue[k], 0, sizeof(queue[k]));
 						strcpy(queue[k].book_folder, e.book_folder);
+						queue[k].plan = e.plan;
 						queue[k++].track = tracks[i];
 					}
 				}
@@ -1877,7 +1881,7 @@ static void *worker_main(void *arg) {
 			printf("yandexdl: album %s, %d tracks to save\n", e.track.album_id, take);
 		} else {
 			char why[256], saved_path[512] = "";
-			bool ok = save_track(&e.track, e.loose, asked, why, sizeof(why), saved_path, sizeof(saved_path));
+			bool ok = save_track(&e.track, &e.plan, e.loose, asked, why, sizeof(why), saved_path, sizeof(saved_path));
 			pthread_mutex_lock(&lock);
 			bool stale = asked != generation;
 			if (!stale) {
@@ -1914,10 +1918,8 @@ static void *worker_main(void *arg) {
 		pthread_mutex_unlock(&lock);
 		if (finished) {
 			picture_forget();
-			char music[600];
-			music_root(root, music, sizeof(music));
-			char where[700];
-			snprintf(where, sizeof(where), "%s/%s%s", strrchr(music, '/') ? strrchr(music, '/') + 1 : music, LIBRARY_FOLDER, destinations == 8 ? list_where : "");
+			char where[400];
+			saveplan_shown(&plan, LIBRARY_FOLDER, destinations == 8 ? list_where : NULL, where, sizeof(where));
 			printf("yandexdl: queue done, %d saved\n", saved);
 			if (music_dirty) {
 				// "Detect changes" finds the new folders: only those are read.
@@ -1933,6 +1935,8 @@ static void *worker_main(void *arg) {
 }
 
 static bool enqueue(const entry_t *e) {
+	saveplan_t plan;
+	saveplan_get(&plan);
 	pthread_mutex_lock(&lock);
 	if (!card_usable()) {
 		pthread_mutex_unlock(&lock);
@@ -1949,7 +1953,9 @@ static bool enqueue(const entry_t *e) {
 	}
 	queue = grown;
 	queue[queue_len] = *e;
+	status.stopped = false;
 	audiobookdb_folder(queue[queue_len].book_folder, sizeof(queue[queue_len].book_folder));
+	queue[queue_len].plan = plan;
 	queue_len++;
 	if (!status.active) {
 		status.active = true;
@@ -2000,10 +2006,9 @@ bool yandexdl_list(yandexlist_t *list, const char *title) {
 }
 
 void yandexdl_list_folder(const char *title, char *out, size_t size) {
-	char music[600], name[200];
-	music_root("", music, sizeof(music));
-	streamsave_list_name(title, name, sizeof(name));
-	snprintf(out, size, "%s/%s/%s", music + 1, LIBRARY_FOLDER, name);
+	saveplan_t plan;
+	saveplan_get(&plan);
+	saveplan_shown(&plan, LIBRARY_FOLDER, title, out, size);
 }
 
 bool yandexdl_list_active(const char *title) {
@@ -2110,7 +2115,9 @@ void yandexdl_cancel_all(void) {
 	}
 	queue_len = 0;
 	list_name[0] = '\0';
-	status.queued = 0;
+	list_rest = 0;
+	status.queued = status.done = status.failed = 0;
+	status.stopped = true;
 	pthread_mutex_unlock(&lock);
 	yandexcache_fetch_cancel();
 	if (had) {

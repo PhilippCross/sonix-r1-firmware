@@ -18,8 +18,6 @@
 #include "src/gui/ebook/ebookreader.h"
 #include "src/gui/ebook/ebooksettings.h"
 #include "src/gui/fonts/fonts.h"
-#include "src/gui/gearboy/gearboypage.h"
-#include "src/gui/gearboy/gearboysettings.h"
 #include "src/gui/library/audiobooks.h"
 #include "src/gui/library/browser.h"
 #include "src/gui/library/filespage.h"
@@ -117,7 +115,7 @@ static const struct {
 	const char *name;
 	lv_obj_t **screen;
 } page_audit[] = {
-	{"ebooks", &ebookpage_screen},	{"reading-settings", &ebooksettings_screen}, {"game-library", &gearboypage_screen}, {"game-settings", &gearboysettings_screen}, {"file-manager", &filespage_screen}, {"bluetooth", &btsettings_screen}, {"bluetooth-audio", &btaudio_screen}, {"equalizer", &audit_eq}, {"mseb", &audit_mseb},	  {"dac-filter", &audit_filter}, {"fades", &audit_fade},		 {"playback", &audit_playback}, {"volume-limit", &audit_volume}, {"home", &main_menu_screen}, {"music", &music_screen}, {"settings", &settings_screen}, {"appearance", &appearance_screen}, {"music-settings", &musicsettings_screen}, {"power", &powersettings_screen}, {"system", &systempage_screen}, {"languages", &language_screen}, {"buttons", &remap_screen}, {"control-center-settings", &ccsettings_screen}, {"developer", &devoptions_screen}, {"networks", &wireless_screen},
+	{"ebooks", &ebookpage_screen},	{"reading-settings", &ebooksettings_screen}, {"file-manager", &filespage_screen}, {"bluetooth", &btsettings_screen}, {"bluetooth-audio", &btaudio_screen}, {"equalizer", &audit_eq}, {"mseb", &audit_mseb},	  {"dac-filter", &audit_filter}, {"fades", &audit_fade},		 {"playback", &audit_playback}, {"volume-limit", &audit_volume}, {"home", &main_menu_screen}, {"music", &music_screen}, {"settings", &settings_screen}, {"appearance", &appearance_screen}, {"music-settings", &musicsettings_screen}, {"power", &powersettings_screen}, {"system", &systempage_screen}, {"languages", &language_screen}, {"buttons", &remap_screen}, {"control-center-settings", &ccsettings_screen}, {"developer", &devoptions_screen}, {"networks", &wireless_screen},
 	{"wifi", &wifisettings_screen}, {"wifi-transfer", &wifitransfer_screen},	 {"audiobooks", &audiobooks_screen},	{"playlists", &playlistpage_screen},		{"folders", &browser_screen},		{"streaming", &streaming_screen},	  {"qobuz", &qobuz_screen}, {"tidal", &tidal_screen}, {"yandex", &yandex_screen},	 {"subsonic", &subsonic_screen},
 };
 
@@ -1328,6 +1326,11 @@ static void tile_edit_states(void) {
 #include "graphite_shade.inc"
 #include "graphite_services.inc"
 #include "graphite_save_list.inc"
+#include "graphite_save_layout.inc"
+#include "graphite_plugins.inc"
+#include "graphite_plugins_out.inc"
+#include "graphite_plugins_own.inc"
+#include "graphite_spotify_signin.inc"
 #include "graphite_fade.inc"
 #include "graphite_fileops.inc"
 // clang-format on
@@ -1349,6 +1352,14 @@ static void run(lv_timer_t *timer) {
 	}
 	if (getenv("SONIX_UI_TEST_COVER_SWIPE")) {
 		cover_swipe_states(timer);
+		return;
+	}
+	if (getenv("SONIX_UI_TEST_SAVE_LAYOUT")) {
+		save_layout_states(timer);
+		return;
+	}
+	if (getenv("SONIX_UI_TEST_PLUGINS")) {
+		plugins_states(timer);
 		return;
 	}
 	if (getenv("SONIX_UI_TEST_SAVE_LIST")) {
@@ -1477,6 +1488,18 @@ static void run(lv_timer_t *timer) {
 	}
 	if (getenv("SONIX_UI_TEST_FEEDBACK")) {
 		feedback_states();
+		return;
+	}
+	if (getenv("SONIX_UI_TEST_PLUGINS_OWN")) {
+		plugins_own_states(timer);
+		return;
+	}
+	if (getenv("SONIX_UI_TEST_PLUGINS_OUT")) {
+		plugins_out_states(timer);
+		return;
+	}
+	if (getenv("SONIX_UI_TEST_SPOTIFY_SIGNIN")) {
+		spotify_signin_states(timer);
 		return;
 	}
 	if (getenv("SONIX_UI_TEST_SPOTIFY")) {

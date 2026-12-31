@@ -1,0 +1,38 @@
+{
+  "id": "gameboy",
+  "version": "1.1.0",
+  "kind": "pages",
+  "entry": "gameboy_page",
+  "screen": "gameboy_play",
+  "author": "Sonix rekkod-mod",
+  "needs": "1.6.0",
+  "name": "Game Boy",
+  "about": {
+    "en": "Game Boy games",
+    "ru": "Игры Game Boy",
+    "de": "Game-Boy-Spiele",
+    "es": "Juegos Game Boy",
+    "fr": "Jeux Game Boy",
+    "it": "Giochi Game Boy",
+    "nl": "Game Boy-spellen",
+    "pl": "Gry Game Boy",
+    "pt": "Jogos Game Boy",
+    "cs": "Hry Game Boy",
+    "zh": "Game Boy 游戏",
+    "ja": "ゲームボーイ"
+  },
+  "text": {
+    "en": "Game Boy and Game Boy Color games on the player, with sound, buttons on the glass and save states.\n\nPut your own games into Games/GB and Games/GBC on the card. The games are named by the list of real cartridges. Saves stay in Games/Saves, where they were when the emulator was a part of the firmware.\n\nA Bluetooth gamepad works too: the buttons on the screen go away while it is used, and Home, or Select and Start together, opens the menu.\n\nMade with Gearboy by Ignacio Sánchez (GPL 3).",
+    "ru": "Игры Game Boy и Game Boy Color на плеере: со звуком, кнопками на экране и сохранением состояния.\n\nСвои игры положите на карту в Games/GB и Games/GBC. Названия берутся из списка настоящих картриджей. Сохранения остаются в Games/Saves, там же, где были, когда эмулятор был частью прошивки.\n\nМожно играть и Bluetooth-геймпадом: кнопки с экрана на это время исчезают, а меню открывает Home или Select вместе со Start.\n\nСделано на основе Gearboy, автор Ignacio Sánchez (GPL 3).",
+    "de": "Spiele für Game Boy und Game Boy Color auf dem Player, mit Ton, Tasten auf dem Glas und Spielständen.\n\nLege deine Spiele auf der Karte in Games/GB und Games/GBC. Spielstände bleiben in Games/Saves.\n\nEin Bluetooth-Gamepad geht auch: Die Tasten auf dem Bildschirm verschwinden solange, und Home oder Select und Start zusammen öffnen das Menü.\n\nBasiert auf Gearboy von Ignacio Sánchez (GPL 3).",
+    "es": "Juegos de Game Boy y Game Boy Color en el reproductor, con sonido, botones en la pantalla y estados guardados.\n\nPon tus juegos en Games/GB y Games/GBC en la tarjeta. Las partidas siguen en Games/Saves.\n\nTambién sirve un mando Bluetooth: los botones de la pantalla desaparecen mientras se usa, y Home, o Select y Start a la vez, abre el menú.\n\nBasado en Gearboy de Ignacio Sánchez (GPL 3).",
+    "fr": "Jeux Game Boy et Game Boy Color sur le lecteur, avec le son, les boutons à l’écran et les sauvegardes d’état.\n\nPlacez vos jeux dans Games/GB et Games/GBC sur la carte. Les sauvegardes restent dans Games/Saves.\n\nUne manette Bluetooth convient aussi : les boutons de l'écran disparaissent pendant ce temps, et Home, ou Select et Start ensemble, ouvre le menu.\n\nBasé sur Gearboy d’Ignacio Sánchez (GPL 3).",
+    "it": "Giochi per Game Boy e Game Boy Color sul lettore, con audio, tasti sullo schermo e stati salvati.\n\nMetti i tuoi giochi in Games/GB e Games/GBC sulla scheda. I salvataggi restano in Games/Saves.\n\nFunziona anche un gamepad Bluetooth: i pulsanti sullo schermo spariscono mentre lo usi, e Home, o Select e Start insieme, apre il menu.\n\nBasato su Gearboy di Ignacio Sánchez (GPL 3).",
+    "nl": "Spellen voor Game Boy en Game Boy Color op de speler, met geluid, knoppen op het scherm en save states.\n\nZet je spellen in Games/GB en Games/GBC op de kaart. Saves blijven in Games/Saves.\n\nEen Bluetooth-gamepad werkt ook: de knoppen op het scherm verdwijnen zolang, en Home, of Select en Start samen, opent het menu.\n\nGebaseerd op Gearboy van Ignacio Sánchez (GPL 3).",
+    "pl": "Gry z Game Boya i Game Boya Color na odtwarzaczu: z dźwiękiem, przyciskami na ekranie i zapisem stanu.\n\nUmieść swoje gry w Games/GB i Games/GBC na karcie. Zapisy pozostają w Games/Saves.\n\nDziała też gamepad Bluetooth: przyciski znikają wtedy z ekranu, a Home albo Select razem ze Start otwiera menu.\n\nOparte na Gearboy, autor Ignacio Sánchez (GPL 3).",
+    "pt": "Jogos de Game Boy e Game Boy Color no player, com som, botões na tela e estados salvos.\n\nColoque seus jogos em Games/GB e Games/GBC no cartão. Os salvamentos continuam em Games/Saves.\n\nUm controle Bluetooth também serve: os botões da tela somem enquanto ele é usado, e Home, ou Select e Start juntos, abre o menu.\n\nBaseado no Gearboy de Ignacio Sánchez (GPL 3).",
+    "cs": "Hry pro Game Boy a Game Boy Color v přehrávači, se zvukem, tlačítky na displeji a ukládáním stavu.\n\nSvé hry dejte na kartu do Games/GB a Games/GBC. Uložené pozice zůstávají v Games/Saves.\n\nFunguje i bluetoothový ovladač: tlačítka z obrazovky mezitím zmizí a Home, nebo Select a Start zároveň, otevře nabídku.\n\nZaloženo na Gearboy, autor Ignacio Sánchez (GPL 3).",
+    "zh": "在播放器上玩 Game Boy 和 Game Boy Color 游戏，支持声音、屏幕按键和即时存档。\n\n请把自己的游戏放到存储卡的 Games/GB 和 Games/GBC。存档仍保存在 Games/Saves。\n\n也可以使用蓝牙手柄：使用时屏幕按键会隐藏，按 Home 或同时按 Select 和 Start 打开菜单。\n\n基于 Ignacio Sánchez 的 Gearboy（GPL 3）。",
+    "ja": "ゲームボーイとゲームボーイカラーのソフトをプレーヤーで遊べます。音、画面上のボタン、ステートセーブに対応しています。\n\nお持ちのソフトをカードの Games/GB と Games/GBC に入れてください。セーブは Games/Saves に残ります。\n\nBluetoothゲームパッドも使えます。使用中は画面のボタンが消え、HomeまたはSelectとStartの同時押しでメニューが開きます。\n\nIgnacio Sánchez の Gearboy（GPL 3）を利用しています。"
+  }
+}

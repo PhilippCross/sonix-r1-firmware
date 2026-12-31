@@ -11,8 +11,11 @@
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/playlist.h"
 #include "src/system/playback/sleeptimer.h"
+#include "src/system/plugins/plugins.h"
 #include "src/system/streaming/cardimport.h"
+#include "src/system/net/http.h"
 #include "src/system/streaming/provider.h"
+#include "src/system/streaming/streamcover.h"
 #include "src/system/streaming/streamturn.h"
 #include <ctype.h>
 #include <dirent.h>
@@ -46,6 +49,9 @@ static unsigned generation;
 static unsigned browse_generation;
 static int browse_socket = -1;
 static bool disabled;
+static unsigned signin_ticket; // the attempt whose steps are still wanted
+static int signin_socket = -1;
+static spotify_signin_cb signin_cb; // GUI thread
 static char directory[384], socket_path[108], cache_root[384];
 static spotify_item_t *memo;
 static int memo_count;
@@ -120,9 +126,11 @@ static bool spawn_engine(void) {
 		return false;
 	if (lstat(directory, &st) || !S_ISDIR(st.st_mode) || (st.st_mode & 077))
 		return false;
+	// A plugin on the card, unless the firmware has it built in.
 	const char *engine = getenv("SONIX_SPOTIFY_ENGINE");
+	char plugin[700];
 	if (!engine || !*engine)
-		engine = "/usr/bin/sonix_spotify";
+		engine = plugins_program("spotify", plugin, sizeof(plugin), NULL, 0) ? plugin : "/usr/bin/sonix_spotify";
 	char *argv[] = {(char *)engine, "--socket", socket_path, "--credentials-dir", directory, "--parent-fd", "3", NULL};
 	int null = open("/dev/null", O_RDWR | O_CLOEXEC);
 	if (null < 0)
@@ -215,7 +223,7 @@ static int connect_engine(unsigned stamp) {
 	}
 	int fd = -1;
 	int restarts = 0;
-	for (int attempt = 0; attempt < 100; attempt++) {
+	for (int attempt = 0; attempt < 400; attempt++) { // from a card it is slow to start
 		fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 		if (fd < 0)
 			break;
@@ -262,6 +270,8 @@ static void disconnect_engine(int fd) {
 	pthread_mutex_lock(&lock);
 	if (browse_socket == fd)
 		browse_socket = -1;
+	if (signin_socket == fd)
+		signin_socket = -1;
 	for (int i = 0; i < 4; i++)
 		if (sockets[i] == fd)
 			sockets[i] = -1;
@@ -274,7 +284,7 @@ static void abandon(void) {
 	generation++;
 	pending_path[0] = 0;
 	for (int i = 0; i < 4; i++)
-		if (sockets[i] >= 0)
+		if (sockets[i] >= 0 && sockets[i] != signin_socket) // another service's next track is no reason to stop that
 			shutdown(sockets[i], SHUT_RDWR);
 	pthread_mutex_unlock(&lock);
 }
@@ -420,11 +430,124 @@ char *spotify_browse(const char *op, const char *id, const char *query, int offs
 	return response;
 }
 
+// ---------------------------------------------------------------------------
+// signing in from the phone
+// ---------------------------------------------------------------------------
+
+typedef struct {
+	unsigned ticket, stamp;
+	spotify_signin_t step;
+	char text[64]; // the name on the way there, the error on the way back
+} signin_t;
+
+static void signin_async(void *user) {
+	signin_t *s = user;
+	pthread_mutex_lock(&lock);
+	bool wanted = s->ticket == signin_ticket;
+	pthread_mutex_unlock(&lock);
+	if (wanted && signin_cb)
+		signin_cb(s->step, s->text);
+	free(s);
+}
+
+static void signin_post(unsigned ticket, spotify_signin_t step, const char *error) {
+	signin_t *s = calloc(1, sizeof(*s));
+	if (!s)
+		return;
+	s->ticket = ticket;
+	s->step = step;
+	snprintf(s->text, sizeof(s->text), "%s", error);
+	if (!gui_post(signin_async, s))
+		free(s);
+}
+
+static void *signin_main(void *user) {
+	signin_t *job = user;
+	int fd = connect_engine(job->stamp);
+	pthread_mutex_lock(&lock);
+	bool wanted = job->ticket == signin_ticket;
+	if (fd >= 0 && wanted)
+		signin_socket = fd;
+	pthread_mutex_unlock(&lock);
+	// The engine gives up by itself after five minutes; hanging up stops it at once.
+	struct timeval patience = {.tv_sec = 6 * 60};
+	bool ended = !wanted;
+	char error[64] = "";
+	if (fd >= 0 && wanted) {
+		setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof(patience));
+		char *line = send_request(fd, "signin", NULL, job->text, 0, NULL) ? read_header(fd) : NULL;
+		while (line && !ended) {
+			json_doc_t doc;
+			char step[16] = "";
+			bool ok = json_parse(line, &doc);
+			if (ok) {
+				ok = json_obj_bool(&doc, json_root(&doc), "ok", false);
+				json_obj_str(&doc, json_root(&doc), "step", step, sizeof(step));
+				json_obj_str(&doc, json_root(&doc), "error", error, sizeof(error));
+				json_free(&doc);
+			}
+			free(line);
+			line = NULL;
+			if (!ok)
+				break;
+			ended = !strcmp(step, "done");
+			signin_post(job->ticket, ended ? SPOTIFY_SIGNIN_DONE : !strcmp(step, "checking") ? SPOTIFY_SIGNIN_CHECKING : SPOTIFY_SIGNIN_WAITING, "");
+			if (!ended)
+				line = read_header(fd);
+		}
+		free(line);
+	}
+	disconnect_engine(fd);
+	if (!ended)
+		signin_post(job->ticket, SPOTIFY_SIGNIN_FAILED, error);
+	free(job);
+	return NULL;
+}
+
+void spotify_signin_cancel(void) {
+	pthread_mutex_lock(&lock);
+	if (++signin_ticket == 0)
+		signin_ticket++;
+	if (signin_socket >= 0)
+		shutdown(signin_socket, SHUT_RDWR);
+	pthread_mutex_unlock(&lock);
+}
+
+bool spotify_signin_begin(const char *name, spotify_signin_cb cb) {
+	signin_t *job = calloc(1, sizeof(*job));
+	if (!job)
+		return false;
+	spotify_signin_cancel();
+	signin_cb = cb;
+	pthread_mutex_lock(&lock);
+	disabled = !cache_root[0]; // without a card there is nothing to start
+	job->ticket = signin_ticket;
+	job->stamp = generation;
+	pthread_mutex_unlock(&lock);
+	snprintf(job->text, sizeof(job->text), "%s", name);
+	pthread_t thread;
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setstacksize(&attr, 256 * 1024);
+	bool started = pthread_create(&thread, &attr, signin_main, job) == 0;
+	pthread_attr_destroy(&attr);
+	if (!started)
+		free(job);
+	return started;
+}
+
 const char *spotify_error_key(const char *code) {
 	if (code && (!strcmp(code, "auth_required") || !strcmp(code, "private_credentials_required")))
-		return "spotify_sign_in";
+		return "stream_err_sign_in";
 	if (code && !strcmp(code, "premium_required"))
 		return "spotify_premium";
+	if (code && !strcmp(code, "signin_timeout"))
+		return "spotify_signin_timeout";
+	if (code && !strcmp(code, "signin_failed"))
+		return "spotify_signin_failed";
+	if (code && !strcmp(code, "signin_network"))
+		return "stream_err_no_wifi";
 	return "spotify_unavailable";
 }
 
@@ -568,6 +691,7 @@ static void no_toggle(const char *path, bool want, stream_provider_done_cb done,
 static bool prepare(const char *path);
 static cardimport_result_t import_credentials(const char lines[][CARDIMPORT_LINE_MAX], int count, char *message, size_t size);
 static void wipe(void) {
+	spotify_signin_cancel();
 	spotify_stop();
 	const char *names[] = {"credentials.json", "credentials.previous", "credentials.tmp"};
 	for (int i = 0; i < 3; i++) {
@@ -580,6 +704,14 @@ static void wipe(void) {
 	memo = NULL;
 	memo_count = 0;
 	pthread_mutex_unlock(&lock);
+}
+void spotify_sign_out(void) {
+	device_state_t state;
+	device_state_get(&state);
+	if (owns(state.current_file))
+		device_state_stop();
+	wipe();
+	spotify_resume();
 }
 static void set_root(const char *root) {
 	spotify_stop();
@@ -606,6 +738,7 @@ void spotify_init(void) {
 	streamturn_register_abandon(abandon);
 	device_state_add_prepare_cb(prepare);
 	cardimport_register("spotify", "spotify-credentials.json", import_credentials);
+	plugins_on_stop("spotify", spotify_stop);
 }
 
 static bool completed(const char *path) {
@@ -703,6 +836,7 @@ static void trim_cache(int cache, const char *keep) {
 		unlinkat(track, "audio.ogg", 0);
 		unlinkat(track, "audio.ogg.complete", 0);
 		unlinkat(track, "audio.ogg.tags", 0);
+		unlinkat(track, "audio.jpg", 0);
 		close(track);
 		unlinkat(cache, entry->d_name, AT_REMOVEDIR);
 		pthread_mutex_unlock(&lock);
@@ -739,6 +873,53 @@ static bool store_gain_header(int folder, const json_doc_t *doc) {
 	return ok;
 }
 
+// The cover comes on its own, beside the track: neither waits for the other.
+typedef struct {
+	char path[512], url[256];
+} cover_job_t;
+
+static void cover_async(void *user) {
+	device_state_note_metadata_available(user);
+	free(user);
+}
+
+static void *cover_main(void *user) {
+	cover_job_t *job = user;
+	char jpg[600], root[384], *body = NULL;
+	size_t length = 0;
+	streamcover_path(job->path, jpg, sizeof(jpg));
+	bool got = http_get(job->url, &body, &length, STREAMCOVER_MAX_BYTES, 15) && streamcover_valid(body, length);
+	int pin = got ? storage_pin_card(root, sizeof(root)) : -1;
+	if (pin >= 0) {
+		// Fails when the card is another one by now, or the track has been cleared away.
+		char *copy = streamcover_store(jpg, body, length) ? strdup(job->path) : NULL;
+		close(pin);
+		if (copy && !gui_post(cover_async, copy))
+			free(copy);
+	}
+	free(body);
+	free(job);
+	return NULL;
+}
+
+static void fetch_cover(const char *path, const char *url) {
+	char jpg[600];
+	streamcover_path(path, jpg, sizeof(jpg));
+	cover_job_t *job = url[0] && !streamcover_file_valid(jpg) ? calloc(1, sizeof(*job)) : NULL;
+	if (!job)
+		return;
+	snprintf(job->path, sizeof(job->path), "%s", path);
+	snprintf(job->url, sizeof(job->url), "%s", url);
+	pthread_t thread;
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setstacksize(&attr, 256 * 1024);
+	if (pthread_create(&thread, &attr, cover_main, job))
+		free(job);
+	pthread_attr_destroy(&attr);
+}
+
 static bool fetch(const char *path, unsigned stamp) {
 	char id[23], root[384];
 	if (!path_id(path, id))
@@ -746,11 +927,14 @@ static bool fetch(const char *path, unsigned stamp) {
 	char *details = spotify_request("track", id, NULL, 0);
 	spotify_item_t info = {0};
 	uint32_t duration = 0;
+	char cover[256] = "";
 	if (details) {
 		json_doc_t doc;
 		if (json_parse(details, &doc)) {
 			spotify_item_t item;
-			if (item_from_doc(&doc, json_get(&doc, json_root(&doc), "item"), &item)) {
+			int object = json_get(&doc, json_root(&doc), "item");
+			if (item_from_doc(&doc, object, &item)) {
+				json_obj_str(&doc, object, "cover", cover, sizeof(cover));
 				spotify_remember(&item);
 				info = item;
 				duration = item.duration_ms;
@@ -786,6 +970,7 @@ static bool fetch(const char *path, unsigned stamp) {
 			close(tags);
 		}
 	}
+	fetch_cover(path, cover);
 	unlinkat(folder, "audio.ogg.complete", 0);
 	int output = openat(folder, "audio.ogg", O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600);
 	long have = 0, total = 0;

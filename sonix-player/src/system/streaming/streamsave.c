@@ -140,31 +140,49 @@ bool streamsave_has_picture(const uint8_t *blocks, size_t len) {
 // the order
 // ---------------------------------------------------------------------------
 
-static void order_file(const char *folder, const char *suffix, char *out, size_t size) {
+void streamsave_order_file(const char *folder, char *out, size_t size) {
 	const char *name = strrchr(folder, '/');
-	name = name ? name + 1 : folder;
-	snprintf(out, size, "%s/%s%s.m3u8%s", folder, suffix[0] ? "." : "", name, suffix);
+	snprintf(out, size, "%s/%s.m3u8", folder, name ? name + 1 : folder);
+}
+
+// While it is being written: hidden, beside where it goes.
+static void order_part(const char *file, char *out, size_t size) {
+	const char *slash = strrchr(file, '/');
+	int dir = slash ? (int)(slash + 1 - file) : 0;
+	snprintf(out, size, "%.*s.%s.part", dir, file, file + dir);
+}
+
+// The way from the folder of `file` to `path`.
+static void order_way(const char *file, const char *path, char *out, size_t size) {
+	size_t same = 0, used = 0;
+	for (size_t i = 0; file[i] && file[i] == path[i]; i++) {
+		if (file[i] == '/') {
+			same = i + 1;
+		}
+	}
+	for (const char *p = file + same; (p = strchr(p, '/')) != NULL && used + 3 < size; p++) {
+		memcpy(out + used, "../", 3);
+		used += 3;
+	}
+	snprintf(out + used, size - used, "%s", path + same);
 }
 
 bool streamsave_order_is(const char *folder, const char *name) {
 	char file[1400];
-	order_file(folder, "", file, sizeof(file));
+	streamsave_order_file(folder, file, sizeof(file));
 	return strcmp(strrchr(file, '/') + 1, name) == 0;
 }
 
-void streamsave_order_begin(const char *folder) {
+void streamsave_order_begin(const char *file) {
 	char part[1400];
-	order_file(folder, ".part", part, sizeof(part));
+	order_part(file, part, sizeof(part));
 	remove(part);
 }
 
-void streamsave_order_add(const char *folder, const char *path, const char *artist, const char *title, int seconds) {
-	size_t len = strlen(folder);
-	if (strncmp(path, folder, len) != 0 || path[len] != '/') {
-		return;
-	}
-	char part[1400];
-	order_file(folder, ".part", part, sizeof(part));
+void streamsave_order_add(const char *file, const char *path, const char *artist, const char *title, int seconds) {
+	char part[1400], way[1400];
+	order_part(file, part, sizeof(part));
+	order_way(file, path, way, sizeof(way));
 	// Opened for each track: minutes may pass between two, and an open file would
 	// keep the card from being taken out or handed to a computer.
 	FILE *f = fopen(part, "ab");
@@ -174,7 +192,7 @@ void streamsave_order_add(const char *folder, const char *path, const char *arti
 	if (ftell(f) <= 0) {
 		fputs(ORDER_HEAD, f);
 	}
-	fprintf(f, "#EXTINF:%d,%s - %s\n%s\n", seconds > 0 ? seconds : -1, artist, title, path + len + 1);
+	fprintf(f, "#EXTINF:%d,%s - %s\n%s\n", seconds > 0 ? seconds : -1, artist, title, way);
 	fclose(f);
 }
 
@@ -205,10 +223,9 @@ static int order_tracks(const char *path) {
 	return count;
 }
 
-void streamsave_order_end(const char *folder, bool whole) {
-	char part[1400], file[1400];
-	order_file(folder, ".part", part, sizeof(part));
-	order_file(folder, "", file, sizeof(file));
+void streamsave_order_end(const char *file, bool whole) {
+	char part[1400];
+	order_part(file, part, sizeof(part));
 	int now = order_tracks(part);
 	if (now == 0 || (!whole && order_tracks(file) > now) || rename(part, file) != 0) {
 		remove(part);
@@ -217,7 +234,7 @@ void streamsave_order_end(const char *folder, bool whole) {
 
 void streamsave_order_remove(const char *folder) {
 	char file[1400];
-	order_file(folder, "", file, sizeof(file));
+	streamsave_order_file(folder, file, sizeof(file));
 	remove(file);
 }
 
@@ -236,7 +253,7 @@ static int place_find(const void *key, const void *item) { return strcmp(key, ((
 
 bool streamsave_order_read(const char *folder, const char *const *names, size_t count, uint16_t *out) {
 	char file[1400];
-	order_file(folder, "", file, sizeof(file));
+	streamsave_order_file(folder, file, sizeof(file));
 	char *data = read_file(file);
 	if (!data) {
 		return false;

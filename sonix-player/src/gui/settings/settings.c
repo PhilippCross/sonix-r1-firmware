@@ -18,6 +18,7 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/settings/powersettings.h"
 #include "src/gui/settings/remap.h"
+#include "src/gui/settings/savesettings.h"
 #include "src/gui/settings/screensaver.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
@@ -556,6 +557,7 @@ void settings_init(gui_config_t *cfg) {
 	// header button repeating a page), so this row is the way in now -- next
 	// to Appearance, the other page people come to Settings for.
 	nav_card(container, "music", &icon_settings_music, switch_screen_cb, musicsettings_screen, NULL);
+	nav_card(container, "save_settings", &icon_download, switch_screen_cb, savesettings_screen, NULL);
 	nav_card(container, "settings_screen", &icon_settings_screen, switch_screen_cb, screensettings_screen,
 			 &screen_value);
 	nav_card(container, "date_and_time", &icon_settings_datetime, clock_clicked_cb, NULL, NULL);

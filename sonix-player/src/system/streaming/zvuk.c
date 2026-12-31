@@ -735,7 +735,7 @@ static void id_of(const json_doc_t *doc, int obj, const char *key, char *out, si
 	}
 }
 
-static void artists_of(const json_doc_t *doc, int obj, char *out, size_t size, char *first_id, size_t id_size) {
+static void artists_of(const json_doc_t *doc, int obj, char *out, size_t size, char *first_id, size_t id_size, uint8_t *first) {
 	out[0] = '\0';
 	if (first_id) {
 		first_id[0] = '\0';
@@ -751,6 +751,9 @@ static void artists_of(const json_doc_t *doc, int obj, char *out, size_t size, c
 			id_of(doc, a, "id", first_id, id_size);
 		}
 		if (name[0] && used < size) {
+			if (first && used && !*first) {
+				*first = (uint8_t)used;
+			}
 			used += (size_t)snprintf(out + used, size - used, "%s%s", used ? ", " : "", name);
 		}
 	}
@@ -778,7 +781,7 @@ static void track_from(const json_doc_t *doc, int t, int release, zvuk_track_t *
 	memset(out, 0, sizeof(*out));
 	id_of(doc, t, "id", out->id, sizeof(out->id));
 	json_obj_str(doc, t, "title", out->title, sizeof(out->title));
-	artists_of(doc, t, out->artist, sizeof(out->artist), out->artist_id, sizeof(out->artist_id));
+	artists_of(doc, t, out->artist, sizeof(out->artist), out->artist_id, sizeof(out->artist_id), &out->artist_first);
 	out->duration = (int)json_obj_long(doc, t, "duration", 0);
 	int r = json_get(doc, t, "release");
 	if (r < 0 || doc->toks[r].type != JSON_OBJECT) {
@@ -797,7 +800,7 @@ static void album_from(const json_doc_t *doc, int a, zvuk_album_t *out) {
 	memset(out, 0, sizeof(*out));
 	id_of(doc, a, "id", out->id, sizeof(out->id));
 	json_obj_str(doc, a, "title", out->title, sizeof(out->title));
-	artists_of(doc, a, out->artist, sizeof(out->artist), NULL, 0);
+	artists_of(doc, a, out->artist, sizeof(out->artist), NULL, 0, NULL);
 	out->year = year_of(doc, a);
 	image_of(doc, a, 600, out->cover, sizeof(out->cover));
 	int tracks = json_get(doc, a, "tracks");

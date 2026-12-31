@@ -209,8 +209,75 @@ static bool ensure_loaded(void) {
 }
 
 // ---------------------------------------------------------------------------
+// Ed25519: bound apart from AES, neither is needed for the other
+// ---------------------------------------------------------------------------
+
+typedef struct evp_pkey_st EVP_PKEY;
+typedef struct evp_md_ctx_st EVP_MD_CTX;
+#define EVP_PKEY_ED25519 1087 // NID_ED25519
+
+static struct {
+	EVP_PKEY *(*EVP_PKEY_new_raw_public_key)(int type, ENGINE *, const unsigned char *key, size_t len);
+	void (*EVP_PKEY_free)(EVP_PKEY *);
+	EVP_MD_CTX *(*EVP_MD_CTX_new)(void);
+	void (*EVP_MD_CTX_free)(EVP_MD_CTX *);
+	int (*EVP_DigestVerifyInit)(EVP_MD_CTX *, void **pctx, const void *md, ENGINE *, EVP_PKEY *);
+	int (*EVP_DigestVerify)(EVP_MD_CTX *, const unsigned char *sig, size_t siglen, const unsigned char *msg, size_t len);
+} ed;
+static int ed_state; // 0 untried, 1 works, -1 does not
+
+static bool ed_raw(const uint8_t *key, const uint8_t *signature, const void *msg, size_t len) {
+	EVP_PKEY *pkey = ed.EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, key, CRYPTO_ED25519_KEY_SIZE);
+	EVP_MD_CTX *cx = pkey ? ed.EVP_MD_CTX_new() : NULL;
+	bool ok = cx && ed.EVP_DigestVerifyInit(cx, NULL, NULL, NULL, pkey) == 1 && ed.EVP_DigestVerify(cx, signature, CRYPTO_ED25519_SIGNATURE_SIZE, msg, len) == 1;
+	if (cx)
+		ed.EVP_MD_CTX_free(cx);
+	if (pkey)
+		ed.EVP_PKEY_free(pkey);
+	return ok;
+}
+
+// RFC 8032, 7.1, test 3: two bytes.
+static const uint8_t rfc_key[32] = {0xfc, 0x51, 0xcd, 0x8e, 0x62, 0x18, 0xa1, 0xa3, 0x8d, 0xa4, 0x7e, 0xd0, 0x02, 0x30, 0xf0, 0x58, 0x08, 0x16, 0xed, 0x13, 0xba, 0x33, 0x03, 0xac, 0x5d, 0xeb, 0x91, 0x15, 0x48, 0x90, 0x80, 0x25};
+static const uint8_t rfc_msg[2] = {0xaf, 0x82};
+static const uint8_t rfc_sig[64] = {0x62, 0x91, 0xd6, 0x57, 0xde, 0xec, 0x24, 0x02, 0x48, 0x27, 0xe6, 0x9c, 0x3a, 0xbe, 0x01, 0xa3, 0x0c, 0xe5, 0x48, 0xa2, 0x84, 0x74, 0x3a, 0x44, 0x5e, 0x36, 0x80, 0xd7, 0xdb, 0x5a, 0xc3, 0xac, 0x18, 0xff, 0x9b, 0x53, 0x8d, 0x16, 0xf2, 0x90, 0xae, 0x67, 0xf7, 0x60, 0x98, 0x4d, 0xc6, 0x59, 0x4a, 0x7c, 0x15, 0xe9, 0x71, 0x6e, 0xd2, 0x8d, 0xc0, 0x27, 0xbe, 0xce, 0xea, 0x1e, 0xc4, 0x0a};
+
+static bool ed_load(void) {
+	void *lib = NULL;
+	if (!openssl_runtime_get(NULL, &lib))
+		return false;
+	const struct {
+		const char *name;
+		void *to;
+	} symbols[] = {{"EVP_PKEY_new_raw_public_key", &ed.EVP_PKEY_new_raw_public_key}, {"EVP_PKEY_free", &ed.EVP_PKEY_free}, {"EVP_MD_CTX_new", &ed.EVP_MD_CTX_new}, {"EVP_MD_CTX_free", &ed.EVP_MD_CTX_free}, {"EVP_DigestVerifyInit", &ed.EVP_DigestVerifyInit}, {"EVP_DigestVerify", &ed.EVP_DigestVerify}};
+	for (size_t i = 0; i < sizeof(symbols) / sizeof(symbols[0]); i++) {
+		void *sym = dlsym(lib, symbols[i].name);
+		if (!sym)
+			return false;
+		memcpy(symbols[i].to, &sym, sizeof(sym));
+	}
+	// It has to say yes to what is right and no to one bit less than that.
+	uint8_t wrong[64];
+	memcpy(wrong, rfc_sig, sizeof(wrong));
+	wrong[40] ^= 1;
+	return ed_raw(rfc_key, rfc_sig, rfc_msg, 2) && !ed_raw(rfc_key, wrong, rfc_msg, 2) && !ed_raw(rfc_key, rfc_sig, rfc_msg, 1);
+}
+
+// ---------------------------------------------------------------------------
 // Public
 // ---------------------------------------------------------------------------
+
+bool crypto_ed25519_verify(const uint8_t key[CRYPTO_ED25519_KEY_SIZE], const uint8_t signature[CRYPTO_ED25519_SIGNATURE_SIZE], const void *msg, size_t len) {
+	pthread_mutex_lock(&load_lock);
+	if (!ed_state) {
+		ed_state = ed_load() ? 1 : -1;
+		if (ed_state < 0)
+			fprintf(stderr, "crypto: no Ed25519 in this libcrypto, nothing signed can be checked\n");
+	}
+	bool works = ed_state > 0;
+	pthread_mutex_unlock(&load_lock);
+	return works && ed_raw(key, signature, msg, len);
+}
 
 bool crypto_available(void) { return ensure_loaded(); }
 

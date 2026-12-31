@@ -47,6 +47,9 @@
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/playhistory.h"
 #include "src/system/playback/sleeptimer.h"
+#include "src/system/plugins/pluginrun.h"
+#include "src/system/plugins/listenlog.h"
+#include "src/system/plugins/plugins.h"
 #include "src/system/streaming/cardimport.h"
 #include "src/system/streaming/qobuz.h"
 #include "src/system/streaming/spotify.h"
@@ -66,8 +69,6 @@
 #include "src/system/device/sysinfo.h"
 #include "src/system/device/system.h"
 #include "src/system/device/usb.h"
-#include "src/system/gearboy/gbdb.h"
-#include "src/system/gearboy/gearboy.h"
 #include "src/system/lastfm/lastfm.h"
 #include "src/system/library/library.h"
 #include "src/system/library/playlists.h"
@@ -2148,11 +2149,13 @@ static bool find_touch_node(char *out, size_t out_size) {
 			unsigned long types[(EV_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = {0};
 			unsigned long props[(INPUT_PROP_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = {0};
 			char name[64] = {0};
+			struct input_id id = {0};
+			ioctl(fd, EVIOCGID, &id);
 			bool abs = ioctl(fd, EVIOCGBIT(0, sizeof(types)), types) >= 0 && input_bit(types, EV_ABS);
 			bool direct = ioctl(fd, EVIOCGPROP(sizeof(props)), props) >= 0 && input_bit(props, INPUT_PROP_DIRECT);
 			ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
 			close(fd);
-			if (!abs || strncmp(name, "earpods_", 8) == 0) {
+			if (!abs || strncmp(name, "earpods_", 8) == 0 || id.bustype == BUS_BLUETOOTH) { // a gamepad's sticks
 				continue;
 			}
 			if (direct) {
@@ -2399,6 +2402,8 @@ int main(int argc, char **argv) {
 	subsonic_init();
 	yandex_init();
 	spotify_init();
+	plugins_init();
+	plugins_on_stop("", pluginrun_stop);
 #ifdef SONIX_ZVUK
 	zvuk_init();
 #endif
@@ -2606,14 +2611,13 @@ int main(int argc, char **argv) {
 	// root. On the simulator this is the explicitly selected host card folder.
 	const char *card_root = storage_sd_root();
 	stream_provider_set_root_all(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
+	plugins_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	cardimport_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	podcastcache_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	podcastsubs_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	podcaststate_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	// And where a track arriving over DLNA lands: same card, same reason.
 	dlna_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
-	// Games/GB and Games/GBC live on that same selected card.
-	gbdb_set_root(gui_cfg.sd_root_path);
 
 	// Rows pointing into the stream caches are dropped once at boot: a cache
 	// file may be gone, and starring a streamed track goes to the account
@@ -2892,6 +2896,7 @@ int main(int argc, char **argv) {
 	// Stop new module work before ending GUI service. Existing detached work
 	// may finish/dispose privately; process exit is not a proven bounded join.
 	gui_shutdown_completions();
+	listenlog_flush();
 	library_prepare_close();
 	playhistory_shutdown();
 	library_checkpoint_shutdown();

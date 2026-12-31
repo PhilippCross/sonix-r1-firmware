@@ -1,0 +1,21 @@
+{
+	"id": "listening",
+	"version": "1.0.0",
+	"kind": "pages",
+	"entry": "listening_page",
+	"listens": true,
+	"author": "Sonix rekkod-mod",
+	"needs": "1.6.0",
+	"name": {
+		"en": "My listening", "ru": "Моя статистика", "de": "Meine Hörstatistik", "es": "Mis escuchas", "fr": "Mes écoutes", "it": "I miei ascolti",
+		"nl": "Mijn luisterstatistiek", "pl": "Moje statystyki", "pt": "Minhas audições", "cs": "Moje statistiky", "zh": "我的聆听统计", "ja": "リスニング統計"
+	},
+	"about": {
+		"en": "What, when and how you listen", "ru": "Что, когда и как вы слушаете", "de": "Was, wann und wie du hörst", "es": "Qué, cuándo y cómo escuchas", "fr": "Quoi, quand et comment vous écoutez", "it": "Cosa, quando e come ascolti",
+		"nl": "Wat, wanneer en hoe je luistert", "pl": "Czego, kiedy i jak słuchasz", "pt": "O que, quando e como você ouve", "cs": "Co, kdy a jak posloucháte", "zh": "您听什么、何时听、怎么听", "ja": "何を、いつ、どう聴いているか"
+	},
+	"text": {
+		"en": "Your hours by days and months, the artists, albums and tracks you play the most, your hours of the day, records and achievements, a portrait of you as a listener, music you have not come back to for a long time, and the year in review.\n\nWhile this plugin is installed the player keeps a log of what was listened to, on the card and nowhere else. Removing the plugin removes the log as well. The history the player has already is taken in on the first day.",
+		"ru": "Часы по дням и месяцам, исполнители, альбомы и треки, которые звучат чаще всего, любимое время суток, рекорды и достижения, портрет вас как слушателя, музыка, к которой вы давно не возвращались, и итоги года.\n\nПока плагин установлен, плеер ведёт журнал прослушивания. Он лежит только на вашей карте и никуда не отправляется. Удаление плагина удаляет и журнал. История, которая уже есть в плеере, попадёт в статистику в первый же день."
+	}
+}

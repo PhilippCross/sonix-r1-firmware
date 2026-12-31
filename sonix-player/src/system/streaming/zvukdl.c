@@ -28,6 +28,8 @@
 #include "src/system/streaming/bookdownload.h"
 #include "src/system/streaming/podcastdl.h"
 #include "src/system/streaming/podcastimport.h"
+#include "src/system/streaming/savelist.h"
+#include "src/system/streaming/saveplan.h"
 #include "src/system/streaming/streamcover.h"
 #include "src/system/streaming/streamsave.h"
 #include "src/system/streaming/zvukcache.h"
@@ -843,7 +845,8 @@ typedef struct {
 	bool book;
 	char book_folder[AUDIOBOOKDB_FOLDER_MAX];
 	zvuk_track_t track;
-	bool loose;		  // a track by itself: straight into the service's folder
+	saveplan_t plan;  // where it goes, as it was set when it was asked for
+	bool loose;		  // a track by itself, not one of an album
 	zvuklist_t *list; // a whole list, the entry's own copy; `track.title` its name
 	int at;			  // how far into it
 	int bad;		  // tracks in a row that did not come
@@ -862,11 +865,13 @@ static unsigned generation;
 static zvukdl_status_t status;
 static void (*listener)(zvukdl_event_t, int, const char *);
 static char list_name[ZVUK_TITLE_MAX]; // the list being worked on, "" when none
+static int list_rest;				   // its tracks after the one in hand
+static int part_at, part_count;		   // the part in hand of a book of several, else 0, 0
 
 // How many tracks are still to come, under the lock. An album not yet asked for its
 // tracks counts as one.
 static int waiting(void) {
-	int count = 0;
+	int count = list_rest;
 	for (int i = 0; i < queue_len; i++) {
 		count += queue[i].list ? zvuklist_count(queue[i].list) - queue[i].at : 1;
 	}
@@ -885,18 +890,12 @@ static bool card_usable(void) {
 	return root[0] && storage_card_attached() && !usb_storage_active() && storage_sd_writable();
 }
 
-static void music_root(const char *card_root, char *out, size_t size) {
-	int count = 0;
-	char **names = library_scan_folders(&count);
-	const char *folder = "Music";
-	for (int i = 0; i < count; i++) {
-		if (names[i] && names[i][0]) {
-			folder = names[i];
-			break;
-		}
+// How far the entry in hand has got, by how far its file has; under the lock.
+static void set_percent(int of_file) {
+	status.percent = of_file > 100 ? 100 : of_file;
+	if (part_count > 1) {
+		status.percent = (part_at * 100 + (of_file > 0 ? status.percent : 0)) / part_count;
 	}
-	snprintf(out, size, "%s/%s", card_root, folder);
-	library_scan_folders_free(names, count);
 }
 
 static bool make_dirs(const char *card_root, const char *path) {
@@ -917,10 +916,7 @@ static bool make_dirs(const char *card_root, const char *path) {
 static void progress_cb(long written, long total, void *user) {
 	unsigned asked = (unsigned)(uintptr_t)user;
 	pthread_mutex_lock(&lock);
-	status.percent = total > 0 ? (int)((long long)written * 100 / total) : -1;
-	if (status.percent > 100) {
-		status.percent = 100;
-	}
+	set_percent(total > 0 ? (int)((long long)written * 100 / total) : -1);
 	bool stale = asked != generation;
 	pthread_mutex_unlock(&lock);
 	if (stale || !storage_card_attached() || usb_storage_active()) {
@@ -1047,9 +1043,10 @@ static bool loose_name(const zvuk_track_t *t, const char *folder, char *base, si
 	}
 }
 
-// `loose`: NULL for a track of an album (its own folders), else the folder it goes
-// into by itself (streamsave.h). `saved_out`, when not NULL: the file.
-static bool save_track_pinned(const zvuk_track_t *t, const char *loose, unsigned asked, const char *card_root, char *saved_out, size_t saved_size, char *why, size_t why_size) {
+// `service`: the service's folder. `loose`: NULL for a track that goes with its album
+// (its own folders), else the folder it goes into by itself (streamsave.h, saveplan.h).
+// `saved_out`, when not NULL: the file.
+static bool save_track_pinned(const zvuk_track_t *t, const char *service, const char *loose, unsigned asked, const char *card_root, char *saved_out, size_t saved_size, char *why, size_t why_size) {
 	why[0] = '\0';
 	if (!save_allowed(asked, why, why_size)) {
 		return false;
@@ -1087,8 +1084,7 @@ static bool save_track_pinned(const zvuk_track_t *t, const char *loose, unsigned
 	tags.tracks = have_meta ? meta.track_count : 0;
 	tags.year = have_meta && meta.year ? meta.year : t->year;
 
-	char music[600], service[700], artist_dir[160], album_dir[200], album_name[220], title[200];
-	music_root(card_root, music, sizeof(music));
+	char artist_dir[160], album_dir[200], album_name[220], title[200];
 	podcastdl_safe_name(tags.album_artist, "Unknown Artist", artist_dir, sizeof(artist_dir));
 	if (tags.year > 0) {
 		snprintf(album_name, sizeof(album_name), "%.180s (%d)", tags.album, tags.year);
@@ -1103,11 +1099,12 @@ static bool save_track_pinned(const zvuk_track_t *t, const char *loose, unsigned
 		snprintf(base, sizeof(base), "%s", title);
 	}
 	char folder[1024];
-	streamsave_folder(music, ZVUKDL_FOLDER, service, sizeof(service));
 	if (loose) {
 		snprintf(folder, sizeof(folder), "%s", loose);
 	} else {
-		snprintf(folder, sizeof(folder), "%.640s/%s/%s", service, artist_dir, album_dir);
+		char artist_folder[800];
+		streamsave_folder(service, artist_dir, artist_folder, sizeof(artist_folder));
+		streamsave_folder(artist_folder, album_dir, folder, sizeof(folder));
 	}
 	for (size_t i = 0; !loose && i < EXT_COUNT; i++) {
 		char existing[1300];
@@ -1118,6 +1115,9 @@ static bool save_track_pinned(const zvuk_track_t *t, const char *loose, unsigned
 			}
 			printf("zvukdl: %s is already there\n", existing);
 			index_add(t, tags.album, tags.album_artist, tags.year, existing);
+			if (saved_out) {
+				snprintf(saved_out, saved_size, "%s", existing);
+			}
 			return true;
 		}
 	}
@@ -1203,35 +1203,23 @@ static bool save_track_pinned(const zvuk_track_t *t, const char *loose, unsigned
 	return true;
 }
 
-// <music>/zvuk, or the folder of a list in it.
-static void loose_folder(const char *card_root, const char *title, char *out, size_t size) {
-	char music[600], service[700], name[200];
-	music_root(card_root, music, sizeof(music));
-	streamsave_folder(music, ZVUKDL_FOLDER, service, sizeof(service));
-	if (title) {
-		streamsave_list_name(title, name, sizeof(name));
-		snprintf(out, size, "%s/%s", service, name);
-	} else {
-		snprintf(out, size, "%s", service);
-	}
-}
-
-static bool save_track(const zvuk_track_t *t, bool loose, unsigned asked, char *why, size_t why_size) {
+static bool save_track(const zvuk_track_t *t, const saveplan_t *plan, bool loose, unsigned asked, char *why, size_t why_size) {
 	char card_root[sizeof(root)];
 	int pin = storage_pin_card(card_root, sizeof(card_root));
 	if (pin < 0) {
 		snprintf(why, why_size, "%s", tr("download_no_card"));
 		return false;
 	}
-	char folder[1024];
-	loose_folder(card_root, NULL, folder, sizeof(folder));
-	bool ok = save_track_pinned(t, loose ? folder : NULL, asked, card_root, NULL, 0, why, why_size);
+	char service[700], folder[1024];
+	saveplan_service(plan, card_root, ZVUKDL_FOLDER, service, sizeof(service));
+	loose = loose && saveplan_track_folder(plan, service, t->artist, t->artist_first, folder, sizeof(folder));
+	bool ok = save_track_pinned(t, service, loose ? folder : NULL, asked, card_root, NULL, 0, why, why_size);
 	close(pin);
 	return ok;
 }
 
-// The next track of a list, into the list's folder. True when the list is done with,
-// for whatever reason; `why` says it when it was cut short.
+// The next track of a list, into the list's folder or where a track by itself goes. True
+// when the list is done with, for whatever reason; `why` says it when it was cut short.
 static bool save_list_track(entry_t *e, unsigned asked, char *id, size_t id_size, char *why, size_t why_size) {
 	why[0] = id[0] = '\0';
 	zvuk_track_t *t = malloc(sizeof(*t));
@@ -1243,10 +1231,18 @@ static bool save_list_track(entry_t *e, unsigned asked, char *id, size_t id_size
 		snprintf(why, why_size, "%s", tr("download_no_card"));
 		return true;
 	}
-	char folder[1024], path[1300] = "";
-	loose_folder(card_root, e->track.title, folder, sizeof(folder));
+	char service[700], folder[1024], order[1300], path[1300] = "";
+	saveplan_service(&e->plan, card_root, ZVUKDL_FOLDER, service, sizeof(service));
+	if (e->plan.list_folder) {
+		char name[200];
+		streamsave_list_name(e->track.title, name, sizeof(name));
+		streamsave_folder(service, name, folder, sizeof(folder));
+		streamsave_order_file(folder, order, sizeof(order));
+	} else {
+		savelist_file(card_root, ZVUKDL_FOLDER, e->track.title, order, sizeof(order));
+	}
 	if (e->at == 0) {
-		streamsave_order_begin(folder);
+		streamsave_order_begin(order);
 	}
 	bool room = streamsave_room(card_root);
 	bool have = room && (zvuklist_track(e->list, e->at, t) || (zvuklist_fetch_page(e->list, e->at / ZVUKLIST_PAGE) > 0 && zvuklist_track(e->list, e->at, t)));
@@ -1259,9 +1255,10 @@ static bool save_list_track(entry_t *e, unsigned asked, char *id, size_t id_size
 		}
 		pthread_mutex_unlock(&lock);
 	}
-	bool ok = wanted && save_track_pinned(t, folder, asked, card_root, path, sizeof(path), why, why_size);
+	bool loose = e->plan.list_folder || (wanted && saveplan_track_folder(&e->plan, service, t->artist, t->artist_first, folder, sizeof(folder)));
+	bool ok = wanted && save_track_pinned(t, service, loose ? folder : NULL, asked, card_root, path, sizeof(path), why, why_size);
 	if (ok) {
-		streamsave_order_add(folder, path, t->artist, t->title, t->duration);
+		streamsave_order_add(order, path, t->artist, t->title, t->duration);
 		snprintf(id, id_size, "%s", t->id);
 	} else if (wanted || !have) {
 		fprintf(stderr, "zvukdl: %s of the list not saved: %s\n", have ? t->id : "a track", have ? why : zvuk_last_error());
@@ -1279,8 +1276,10 @@ static bool save_list_track(entry_t *e, unsigned asked, char *id, size_t id_size
 	e->bad = ok || (have && !wanted) ? 0 : e->bad + 1;
 	bool whole = e->at >= total;
 	bool done = whole || !current || !room || e->bad >= LIST_BAD_MAX;
-	if (done) {
-		streamsave_order_end(folder, whole);
+	if (done && e->plan.list_folder) {
+		streamsave_order_end(order, whole);
+	} else if (done) {
+		savelist_publish(order, whole);
 	}
 	if (!room) {
 		snprintf(why, why_size, "%s", tr("card_full"));
@@ -1493,6 +1492,10 @@ static bool save_book(const entry_t *entry, unsigned asked, char *saved_path,
   pin = -1;
   for (int i = 0; i < count; i++) {
     zvuk_stream_t stream;
+    pthread_mutex_lock(&lock);
+    part_at = i;
+    part_count = count;
+    pthread_mutex_unlock(&lock);
     if (!save_allowed(asked, why, why_size))
       goto done;
     if (!zvuk_spoken_stream(parts[i].track.id, &stream)) {
@@ -1644,7 +1647,7 @@ static void *worker_main(void *arg) {
 	(void)arg;
 	thread_be_low_priority("zvuk save");
 	http_set_thread_stream_headers(zvuk_stream_headers());
-	char list_where[204] = ""; // "/<list>", when a list is all that was saved
+	char list_where[ZVUK_TITLE_MAX] = ""; // the list, when a list is all that was saved
 	bool others = false;
 	unsigned batch = 0;
 	for (;;) {
@@ -1659,7 +1662,9 @@ static void *worker_main(void *arg) {
 		snprintf(status.title, sizeof(status.title), "%.95s", e.track.title);
 		snprintf(list_name, sizeof(list_name), "%s", e.list ? e.track.title : "");
 		status.percent = -1;
-		status.queued = waiting() + (e.list ? zvuklist_count(e.list) - e.at - 1 : 0);
+		part_at = part_count = 0;
+		list_rest = e.list ? zvuklist_count(e.list) - e.at - 1 : 0;
+		status.queued = waiting();
 		pthread_mutex_unlock(&lock);
 
 		if (batch != asked) { // what was before was dropped
@@ -1668,13 +1673,10 @@ static void *worker_main(void *arg) {
 			batch = asked;
 		}
 		if (e.list) {
-			char why[256], id[ZVUK_ID_MAX], name[200];
+			char why[256], id[ZVUK_ID_MAX];
 			bool done = save_list_track(&e, asked, id, sizeof(id), why, sizeof(why));
-			streamsave_list_name(e.track.title, name, sizeof(name));
-			char where[sizeof(list_where)];
-			snprintf(where, sizeof(where), "/%s", name);
-			others = others || (list_where[0] && strcmp(list_where, where) != 0);
-			snprintf(list_where, sizeof(list_where), "%s", where);
+			others = others || (list_where[0] && strcmp(list_where, e.track.title) != 0);
+			snprintf(list_where, sizeof(list_where), "%s", e.track.title);
 			if (id[0]) {
 				tell(ZVUKDL_SAVED, 1, id);
 			}
@@ -1687,6 +1689,7 @@ static void *worker_main(void *arg) {
 				queue[0] = e;
 				queue_len++;
 			}
+			list_rest = 0;
 			running = false;
 			pthread_mutex_unlock(&lock);
 			if (!rest) {
@@ -1721,7 +1724,7 @@ static void *worker_main(void *arg) {
 			for (int i = 0; current && i < n && queue_len < QUEUE_MAX; i++) {
 				// Ahead of what was queued after the album: its tracks in order.
 				memmove(queue + 1 + i, queue + i, (size_t)(queue_len - i) * sizeof(*queue));
-				queue[i] = (entry_t){.album = false, .track = tracks[i]};
+				queue[i] = (entry_t){.album = false, .track = tracks[i], .plan = e.plan};
 				queue_len++;
 			}
 			status.queued = waiting();
@@ -1735,7 +1738,7 @@ static void *worker_main(void *arg) {
 			free(tracks);
 		} else {
 			char why[256];
-			bool ok = save_track(&e.track, e.loose, asked, why, sizeof(why));
+			bool ok = save_track(&e.track, &e.plan, e.loose, asked, why, sizeof(why));
 			pthread_mutex_lock(&lock);
 			bool current = asked == generation;
 			if (current) {
@@ -1768,9 +1771,8 @@ static void *worker_main(void *arg) {
 		pthread_mutex_unlock(&lock);
 		if (finished) {
 			picture_forget();
-			char where[1000], music[600];
-			music_root("", music, sizeof(music));
-			snprintf(where, sizeof(where), "%s/%s%s", music + 1, ZVUKDL_FOLDER, others ? "" : list_where);
+			char where[400];
+			saveplan_shown(&e.plan, ZVUKDL_FOLDER, others || !list_where[0] ? NULL : list_where, where, sizeof(where));
 			list_where[0] = '\0';
 			others = false;
 			tell(ZVUKDL_FINISHED, done_count, e.book ? e.book_folder : e.track.content == ZVUK_CONTENT_EPISODE ? PODCASTDL_FOLDER : where);
@@ -1783,6 +1785,8 @@ static void *worker_main(void *arg) {
 }
 
 static bool enqueue(const entry_t *e) {
+	saveplan_t plan;
+	saveplan_get(&plan);
 	pthread_mutex_lock(&lock);
 	if (!root[0] || queue_len >= QUEUE_MAX) {
 		pthread_mutex_unlock(&lock);
@@ -1801,6 +1805,7 @@ static bool enqueue(const entry_t *e) {
 		music_saved_pending = false;
 	}
 	queue[queue_len] = *e;
+	queue[queue_len].plan = plan;
 	if (e->book)
 		audiobookdb_folder(queue[queue_len].book_folder, sizeof(queue[queue_len].book_folder));
 	queue_len++;
@@ -1848,10 +1853,9 @@ bool zvukdl_list(zvuklist_t *list, const char *title) {
 }
 
 void zvukdl_list_folder(const char *title, char *out, size_t size) {
-	char music[600], name[200];
-	music_root("", music, sizeof(music));
-	streamsave_list_name(title, name, sizeof(name));
-	snprintf(out, size, "%s/%s/%s", music + 1, ZVUKDL_FOLDER, name);
+	saveplan_t plan;
+	saveplan_get(&plan);
+	saveplan_shown(&plan, ZVUKDL_FOLDER, title, out, size);
 }
 
 bool zvukdl_list_active(const char *title) {
@@ -1940,9 +1944,11 @@ void zvukdl_cancel_all(void) {
 	}
 	queue_len = 0;
 	list_name[0] = '\0';
-	status.queued = 0;
+	list_rest = 0;
+	status.queued = status.done = status.failed = 0;
 	generation++;
 	status.active = false;
+	status.stopped = true;
 	status.title[0] = '\0';
 	music_saved_pending = false;
 	pthread_mutex_unlock(&lock);

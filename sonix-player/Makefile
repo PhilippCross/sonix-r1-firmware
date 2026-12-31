@@ -18,9 +18,7 @@ LVGL_DIR = $(CURDIR)/lvgl
 ROCKBOX_TOOLCHAIN_DIR = $(CURDIR)/rockbox-toolchain
 
 CC = gcc
-CXX = g++
 CROSS_CC ?= $(ROCKBOX_TOOLCHAIN_DIR)/bin/mipsel-rockbox-linux-gnu-gcc
-CROSS_CXX ?= $(ROCKBOX_TOOLCHAIN_DIR)/bin/mipsel-rockbox-linux-gnu-g++
 
 # The interface uses the per-flag object API (lv_obj_set_hidden() and the
 # rest) and lv_text_ap_strlen(), neither of which exists before 9.6. It also
@@ -101,7 +99,7 @@ endif
 #                               readdir()/stat() fail with EOVERFLOW on an inode
 #                               or offset wider than 32 bits, which an exFAT
 #                               card produces routinely.
-CFLAGS = -O3 -g -Wall -MMD -MP -D_FILE_OFFSET_BITS=64 -I. -I$(LVGL_DIR) -DLV_CONF_INCLUDE_SIMPLE=1 -DGB_CORE=1
+CFLAGS = -O3 -g -Wall -MMD -MP -D_FILE_OFFSET_BITS=64 -I. -I$(LVGL_DIR) -DLV_CONF_INCLUDE_SIMPLE=1
 
 # Extra warnings for the player's own C (src/), not for LVGL or the vendored
 # libraries.  -Wno-missing-field-initializers because the tile and row tables
@@ -170,8 +168,7 @@ TARGET_CFLAGS = $(CFLAGS) -march=mips32r2 -mno-madd4 -mplt -ffunction-sections -
 # about half a megabyte given back, and on a core with a small instruction
 # cache, smaller code is seldom slower code.
 #
-# The hot paths: the audio chain and its effects, the decoders, the Game Boy
-# core, LVGL's software renderer and colour mixing, and the cover decoders and
+# The hot paths: the audio chain and its effects, the decoders, LVGL's software renderer and colour mixing, and the cover decoders and
 # scalers (system/image), which run on every track change and every screenful
 # of album art in the library and decide how soon the cover appears. SQLite is
 # at -O2, the level it is normally built at.
@@ -180,78 +177,21 @@ TARGET_CFLAGS = $(CFLAGS) -march=mips32r2 -mno-madd4 -mplt -ffunction-sections -
 # objects matching TARGET_HOT_PATTERNS.
 TARGET_DEFAULT_OPT = -O2
 TARGET_HOT_OPT = -O3
-TARGET_HOT_PATTERNS = build_target/system/audio/% build_target/system/decode/% build_target/gb/% \
+TARGET_HOT_PATTERNS = build_target/system/audio/% build_target/system/decode/% \
 					  build_target/system/image/% \
 					  build_target/lvgl/src/draw/sw/% build_target/lvgl/src/misc/lv_color%
 TARGET_OPT = $(TARGET_DEFAULT_OPT)
 $(TARGET_HOT_PATTERNS): TARGET_OPT = $(TARGET_HOT_OPT)
 
-# The C++ in this project is the Game Boy core (src/gb, Gearboy) plus the facade
-# that makes it callable from the player, which is C.
-#
-#   -DGEARBOY_DISABLE_DISASSEMBLER  drops the disassembler and the breakpoints:
-#       they are for Gearboy's own debugger, which is not here.
-#   -fno-exceptions -fno-rtti       the core uses neither, and without them a
-#       few tables and some dead code go away.
-#   The -I are needed because Gearboy's sources include each other by short name
-#       ("Video.h"), as if they were in their own directory -- which is how they
-#       sit upstream, and they are not touched so that the next update does not
-#       have to be merged by hand.
-#   -Wno-attributes                 Gearboy declares InvalidOPCode() noinline
-#       first and inline afterwards. Upstream code, left alone on purpose (see
-#       src/gb/README.md).
-GB_CFLAGS = -DGEARBOY_DISABLE_DISASSEMBLER -fno-exceptions -fno-rtti -Wno-attributes \
-			-Isrc/gb/core -Isrc/gb/miniz
-HOST_CXXFLAGS = $(HOST_CFLAGS) $(GB_CFLAGS)
-TARGET_CXXFLAGS = $(TARGET_CFLAGS) $(GB_CFLAGS)
-
 # Link flags
 #
-# -static-libstdc++ -static-libgcc are not optional on the target: the device
-# has libstdc++.so.6.0.21, that is GLIBCXX_3.4.21 (the GCC 5 ABI), and the
-# toolchain is GCC 9, which emits references up to 3.4.26. Linked dynamically
-# the binary does not start at all.
-#
-# Target only. On the host they ask for a static libstdc++ that most
-# distributions do not ship, and the link fails with "cannot find -lstdc++".
-GB_LDFLAGS = -static-libstdc++ -static-libgcc
+# -static-libgcc: what the compiler itself adds comes from the toolchain, not from
+# whatever the device has.
 HOST_LDFLAGS = $(shell sdl2-config --libs) -lpthread -lm -ldl -lasound $(shell pkg-config --libs freetype2) \
 			   $(shell pkg-config --libs opusfile wavpack)
-# Films. libavformat reads the container, libavcodec decodes the picture
-# and the sound, libswresample turns that sound into what the output
-# wants. The device's firmware carries none of this, so the libraries are
-# looked for on the build host, and for the device by path below;
-# a build without them leaves the video
-# page out of the menu and the rest of the player untouched.
-VIDEO_PKGS = libavformat libavcodec libavutil libswresample
-ifneq ($(shell pkg-config --exists $(VIDEO_PKGS) 2>/dev/null && echo yes),)
-HOST_CFLAGS += $(shell pkg-config --cflags $(VIDEO_PKGS))
-HOST_LDFLAGS += $(shell pkg-config --libs $(VIDEO_PKGS))
-endif
-
-#
 # --gc-sections: the other half of -ffunction-sections (see TARGET_CFLAGS).
 TARGET_LDFLAGS = $(FREETYPE_PREFIX)/lib/libfreetype.a $(AUDIO_LIBS) -lpthread -lm -ldl -lasound \
-				 $(GB_LDFLAGS) -Wl,--gc-sections
-
-# The same libraries for the device. No pkg-config here knows the cross
-# sysroot, so the static archives are found by path: ffmpeg cross-built with
-# this toolchain, installed into ffmpeg-target/ (see the notes). A build
-# without all four leaves the video page out of the menu, as before.
-#
-# The group is because the four call into each other in a circle; the repeat
-# of -lm -lpthread is because the archives want them and the plain list has
-# them ahead of the group.
-FFMPEG_PREFIX ?= $(CURDIR)/ffmpeg-target
-FFMPEG_LIBS = $(FFMPEG_PREFIX)/lib/libavformat.a $(FFMPEG_PREFIX)/lib/libavcodec.a \
-	      $(FFMPEG_PREFIX)/lib/libavutil.a $(FFMPEG_PREFIX)/lib/libswresample.a
-ifneq ($(words $(wildcard $(FFMPEG_LIBS))),$(words $(FFMPEG_LIBS)))
-$(info video: ffmpeg not in $(FFMPEG_PREFIX), the video page is left out)
-else
-TARGET_CFLAGS += $(addprefix -I,$(FFMPEG_PREFIX)/include)
-# видео из прошивки убрано: ffmpeg не линкуем (см. src/system/video в истории)
-TARGET_VIDEO_LIBS =
-endif
+				 -static-libgcc -Wl,--gc-sections
 
 # Default target-only LTO. Keep the compile-time O2/O3 split above, but
 # choose the final link level explicitly (O3; O2 remains a comparison option).
@@ -353,22 +293,15 @@ WAVPACK_LIB = $(AUDIO_PREFIX)/lib/libwavpack.a
 # and opusfile calls opus which calls ogg.
 AUDIO_LIBS = $(OPUSFILE_LIB) $(OPUS_LIB) $(OGG_LIB) $(WAVPACK_LIB)
 
-# Source files. src/gb holds a .c as well (the miniz shell) alongside the C++
-# core, so both searches reach into it.
+# Source files.
 APP_SRCS := $(shell find src -name '*.c')
 LVGL_SRCS = $(shell find $(LVGL_DIR)/src -type f -name '*.c' 2>/dev/null)
 
-# The C++ here is the Game Boy core under src/gb/core plus its facade. Separate
-# list because it takes different flags, and the link goes through the C++
-# compiler so that libstdc++ comes along.
-APP_CXX_SRCS := $(shell find src/gb -name '*.cpp')
-HOST_LD = $(CXX)
-TARGET_LD = $(CROSS_CXX)
 
 # Object files
-HOST_OBJS = $(APP_SRCS:src/%.c=build_host/%.o) $(APP_CXX_SRCS:src/%.cpp=build_host/%.opp) \
+HOST_OBJS = $(APP_SRCS:src/%.c=build_host/%.o) \
 			$(LVGL_SRCS:$(LVGL_DIR)/%.c=build_host/lvgl/%.o)
-TARGET_OBJS = $(APP_SRCS:src/%.c=build_target/%.o) $(APP_CXX_SRCS:src/%.cpp=build_target/%.opp) \
+TARGET_OBJS = $(APP_SRCS:src/%.c=build_target/%.o) \
 			  $(LVGL_SRCS:$(LVGL_DIR)/%.c=build_target/lvgl/%.o)
 
 # Opt-in native UI regression runner; never linked into the device binary.
@@ -390,7 +323,7 @@ all: host compile_commands.json
 host: $(HOST_BIN) compile_commands.json
 
 $(HOST_BIN): $(HOST_OBJS)
-	$(HOST_LD) -o $@ $(HOST_OBJS) $(HOST_LDFLAGS)
+	$(CC) -o $@ $(HOST_OBJS) $(HOST_LDFLAGS)
 	@echo "Host build complete: Run './$(HOST_BIN)' to start the simulator."
 
 # The key that opens streaming-keys.bin (src/system/streaming/streamkeys.h),
@@ -431,10 +364,6 @@ build_host/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(APP_WARN) -c $< -o $@
 
-build_host/%.opp: src/%.cpp
-	@mkdir -p $(dir $@)
-	$(CXX) $(HOST_CXXFLAGS) -c $< -o $@
-
 build_host/lvgl/%.o: $(LVGL_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -c $< -o $@
@@ -445,7 +374,7 @@ sonix_recovery_r1: tools/r1_recovery_patch.c src/system/core/sha256.c src/system
 	$(CROSS_CC) -std=gnu11 -O2 -static -D_FILE_OFFSET_BITS=64 -I. tools/r1_recovery_patch.c src/system/core/sha256.c -o $@
 
 $(TARGET_BIN): $(TARGET_OBJS) Makefile
-	$(TARGET_LD) -o $@ $(TARGET_OBJS) $(TARGET_LDFLAGS)
+	$(CROSS_CC) -o $@ $(TARGET_OBJS) $(TARGET_LDFLAGS)
 	@$(MAKE) --no-print-directory check-abi
 	@$(MAKE) --no-print-directory strip-target
 	@echo "Target build complete: File ready at '$(TARGET_BIN)'"
@@ -542,7 +471,7 @@ check-abi:
 # included. Rewritten only when they differ, so a change of flags rebuilds
 # everything and nothing else does.
 TARGET_FLAGS_STAMP = build_target/.flags
-TARGET_FLAGS_LINE = $(TARGET_CFLAGS) | $(TARGET_CXXFLAGS) | $(TARGET_DEFAULT_OPT) $(TARGET_HOT_OPT) $(TARGET_HOT_PATTERNS) | $(TARGET_LDFLAGS) | unprofiled=$(TARGET_PGO_UNPROFILED)
+TARGET_FLAGS_LINE = $(TARGET_CFLAGS) | $(TARGET_DEFAULT_OPT) $(TARGET_HOT_OPT) $(TARGET_HOT_PATTERNS) | $(TARGET_LDFLAGS) | unprofiled=$(TARGET_PGO_UNPROFILED)
 $(TARGET_FLAGS_STAMP): FORCE
 	@mkdir -p $(dir $@)
 	@echo '$(TARGET_FLAGS_LINE)' | cmp -s - $@ || \
@@ -553,10 +482,6 @@ build_target/%.o: src/%.c $(TARGET_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	$(CROSS_CC) $(if $(and $(filter use,$(TARGET_PGO)),$(filter $(patsubst src/%,%,$<),$(TARGET_PGO_UNPROFILED))),$(filter-out -fprofile-use=% -fprofile-correction -Werror=coverage-mismatch -Werror=missing-profile,$(TARGET_CFLAGS)),$(TARGET_CFLAGS)) $(TARGET_OPT) $(APP_WARN) -c $< -o $@
 
-build_target/%.opp: src/%.cpp $(TARGET_FLAGS_STAMP)
-	@mkdir -p $(dir $@)
-	$(CROSS_CXX) $(TARGET_CXXFLAGS) $(TARGET_OPT) -c $< -o $@
-
 build_target/lvgl/%.o: $(LVGL_DIR)/%.c $(TARGET_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	$(CROSS_CC) $(TARGET_CFLAGS) $(TARGET_OPT) -c $< -o $@
@@ -565,8 +490,15 @@ build_target/lvgl/%.o: $(LVGL_DIR)/%.c $(TARGET_FLAGS_STAMP)
 compile_commands.json:
 	@python3 generate_compile_commands.py
 
+# The project's own plugins, which are programs of their own: plugins/Makefile.
+.PHONY: plugins plugins-device
+plugins:
+	$(MAKE) -C plugins host
+plugins-device: $(CROSS_CC)
+	$(MAKE) -C plugins device
+
 clean:
-	rm -rf build_host build_target build_gen build_test $(HOST_BIN) $(TARGET_BIN) $(TARGET_DEBUG_BIN) $(LAUNCH_BIN) compile_commands.json compile_flags.txt
+	rm -rf build_plugins build_host build_target build_gen build_test $(HOST_BIN) $(TARGET_BIN) $(TARGET_DEBUG_BIN) $(LAUNCH_BIN) compile_commands.json compile_flags.txt
 
 # ---------------------------------------------------------------------------
 # Tests
@@ -601,6 +533,12 @@ test-ui:
 	SONIX_UI_TEST_DELETE_TRACK=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/delete-track
 	SONIX_UI_TEST_SAVE_LIST=yandex bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/save-list-yandex
 	SONIX_UI_TEST_SAVE_LIST=zvuk bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/save-list-zvuk
+	SONIX_UI_TEST_SAVE_LAYOUT=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/save-layout
+	SONIX_UI_TEST_PLUGINS=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/plugins
+	$(MAKE) --no-print-directory plugins
+	SONIX_UI_TEST_PLUGINS_OWN=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/plugins-own
+	SONIX_UI_TEST_SPOTIFY=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/spotify
+	SONIX_UI_TEST_SPOTIFY_SIGNIN=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/spotify-signin
 	SONIX_UI_TEST_RADIO=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/radio
 	SONIX_UI_TEST_BOOK_PLACES=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/book-places
 	SONIX_UI_TEST_SEARCH_EXIT=1 bash tests/run_graphite_ui.sh $(UI_TEST_OUT)/search-exit
@@ -628,12 +566,12 @@ test-ui:
 # The bundled libraries and their extracted sources. The downloaded tarballs stay.
 .PHONY: libs-clean
 libs-clean:
-	rm -rf $(FREETYPE_PREFIX) $(AUDIO_PREFIX) $(FFMPEG_PREFIX) $(FREETYPE_SRC) $(OGG_SRC) $(OPUS_SRC) $(OPUSFILE_SRC) $(WAVPACK_SRC)
+	rm -rf $(FREETYPE_PREFIX) $(AUDIO_PREFIX) $(FREETYPE_SRC) $(OGG_SRC) $(OPUS_SRC) $(OPUSFILE_SRC) $(WAVPACK_SRC)
 
 # Make sure the cross compiler is built before trying to make any of the target
 # objects with it.
-$(TARGET_OBJS): $(CROSS_CC) $(FREETYPE_PREFIX)/lib/libfreetype.a $(AUDIO_LIBS) $(TARGET_VIDEO_LIBS)
-$(TARGET_BIN): $(FREETYPE_PREFIX)/lib/libfreetype.a $(AUDIO_LIBS) $(TARGET_VIDEO_LIBS)
+$(TARGET_OBJS): $(CROSS_CC) $(FREETYPE_PREFIX)/lib/libfreetype.a $(AUDIO_LIBS)
+$(TARGET_BIN): $(FREETYPE_PREFIX)/lib/libfreetype.a $(AUDIO_LIBS)
 $(FREETYPE_PREFIX)/lib/libfreetype.a $(AUDIO_LIBS): Makefile
 
 $(CROSS_CC):
@@ -755,8 +693,6 @@ $(WAVPACK_LIB): $(CROSS_CC) $(AUDIO_FLAGS_STAMP)
 	$(CROSS_PATH) $(MAKE) -C $(WAVPACK_SRC) install
 
 # Header dependencies recorded by -MMD (see CFLAGS). The dashes keep make quiet
-# on the first build, when no .d files exist yet. The C++ objects end in .opp
-# so the two compile rules cannot overlap, which is why both suffixes are
-# substituted -- otherwise make reads an object file as a makefile.
--include $(patsubst %.opp,%.d,$(patsubst %.o,%.d,$(HOST_OBJS)))
--include $(patsubst %.opp,%.d,$(patsubst %.o,%.d,$(TARGET_OBJS)))
+# on the first build, when no .d files exist yet.
+-include $(HOST_OBJS:.o=.d)
+-include $(TARGET_OBJS:.o=.d)

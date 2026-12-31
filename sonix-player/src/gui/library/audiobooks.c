@@ -1,13 +1,10 @@
 #include "audiobooks.h"
 #include "src/gui/shell/artview.h"
 
-#include <dirent.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <sys/stat.h>
 
 #include "lvgl/lvgl.h"
 
@@ -16,6 +13,7 @@
 #include "src/gui/library/browser.h"
 #include "src/gui/nowplaying/coverloader.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/shell/folderpick.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/popover.h"
 #include "src/gui/shell/settingsrow.h"
@@ -1365,50 +1363,18 @@ static void option_note(lv_obj_t *parent, const char *text) {
 //
 // Where the books are read from: "Audiobooks" at the root of the card unless
 // the user picks another here. A row on the settings page shows the folder in
-// force and opens a small folder browser: the folders of the card, a tap goes
-// into one, the back chevron or swipe comes out of it, and "Use this folder"
-// at the top of every level below the card's root takes the one on screen.
-// The card's root itself cannot be taken: the music scan leaves the audiobook
-// folder out, and leaving out the whole card would leave no music.
+// force and opens the folder browser (folderpick.h). The card's root itself
+// cannot be taken: the music scan leaves the audiobook folder out, and leaving
+// out the whole card would leave no music.
 //
 // Taking a new folder costs two scans: the audiobooks are read again from the
 // new folder, and the music library -- which passed over the old folder and
 // read the new one -- is scanned again without it. 2.0 starts them at once
 // and says so on the "Use this folder" card itself.
-//
-// The browser's rows are made here rather than with settingsrow_add(), whose
-// rows keep a small record for the life of the program: right for a settings
-// page built once, a leak for a list built again at every folder entered.
 // ---------------------------------------------------------------------------
 
-// Folders listed in one level at most. A card's root holds a few dozen, an
-// author's folder a few hundred books at the very most; past this the rest
-// are left off rather than built into rows the device has no memory for.
-#define FOLDER_ROWS_MAX 200
-#define FOLDER_ROW_HEIGHT 100
-
 static const char *card_root;
-static lv_obj_t *folder_value;	// the settings row's value: the folder in force
-static lv_obj_t *folder_screen; // the browser
-static lv_obj_t *folder_list;
-
-// Where the browser is, relative to the root of the card ("" is the root), and
-// the folders in it, sorted.
-static char folder_at[AUDIOBOOKDB_FOLDER_MAX];
-static char **folder_names;
-static int folder_count;
-static bool folder_shown; // the rows on the page are those of folder_at
-
-static void folder_absolute(const char *rel, char *out, size_t size) {
-	snprintf(out, size, "%s%s%s", card_root ? card_root : "", rel[0] ? "/" : "", rel);
-}
-
-static bool folder_exists(const char *rel) {
-	char path[768];
-	folder_absolute(rel, path, sizeof(path));
-	struct stat st;
-	return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
-}
+static lv_obj_t *folder_value; // the settings row's value: the folder in force
 
 // The settings row: the folder's path, or that it is not on the card -- a
 // folder renamed on a computer would otherwise look like a scan that finds
@@ -1419,126 +1385,26 @@ static void folder_value_refresh(void) {
 	}
 	char current[AUDIOBOOKDB_FOLDER_MAX];
 	audiobookdb_folder(current, sizeof(current));
-	if (folder_exists(current)) {
+	if (folderpick_exists(current)) {
 		lv_label_set_text(folder_value, current);
 	} else {
 		lv_label_set_text_fmt(folder_value, tr("audiobook_folder_missing"), current);
 	}
 }
 
-static void folder_names_free(void) {
-	for (int i = 0; i < folder_count; i++) {
-		free(folder_names[i]);
-	}
-	free(folder_names);
-	folder_names = NULL;
-	folder_count = 0;
-}
-
-static int folder_name_cmp(const void *a, const void *b) {
-	return strcasecmp(*(const char *const *)a, *(const char *const *)b);
-}
-
-// The subfolders of `folder_at`: not the hidden ones (the player's own .local
-// among them) and not the ones a desktop leaves behind, as the scans skip
-// them too.
-static void folder_read(void) {
-	folder_names_free();
-	char path[768];
-	folder_absolute(folder_at, path, sizeof(path));
-	DIR *dir = opendir(path);
-	if (!dir) {
-		return;
-	}
-	int capacity = 0;
-	struct dirent *de;
-	while ((de = readdir(dir)) != NULL && folder_count < FOLDER_ROWS_MAX) {
-		if (de->d_name[0] == '.' || playlist_is_junk_name(de->d_name)) {
-			continue;
-		}
-		char child[1024];
-		if (snprintf(child, sizeof(child), "%s/%s", path, de->d_name) >= (int)sizeof(child)) {
-			continue;
-		}
-		struct stat st;
-		if (stat(child, &st) != 0 || !S_ISDIR(st.st_mode)) {
-			continue;
-		}
-		if (folder_count == capacity) {
-			int grown = capacity ? capacity * 2 : 32;
-			char **names = realloc(folder_names, (size_t)grown * sizeof(*names));
-			if (!names) {
-				break;
-			}
-			folder_names = names;
-			capacity = grown;
-		}
-		folder_names[folder_count] = strdup(de->d_name);
-		if (!folder_names[folder_count]) {
-			break;
-		}
-		folder_count++;
-	}
-	closedir(dir);
-	if (folder_count > 1) {
-		qsort(folder_names, (size_t)folder_count, sizeof(folder_names[0]), folder_name_cmp);
-	}
-}
-
-static void folder_show(void);
-
-static void folder_enter_cb(lv_event_t *e) {
-	if (player_sheet_drag_active() || switcher_back_drag_active()) {
-		return; // a swipe across the row, not a tap on it
-	}
-	int i = (int)(intptr_t)lv_event_get_user_data(e);
-	if (i < 0 || i >= folder_count) {
-		return;
-	}
-	char deeper[AUDIOBOOKDB_FOLDER_MAX];
-	int wrote = snprintf(deeper, sizeof(deeper), "%s%s%s", folder_at, folder_at[0] ? "/" : "", folder_names[i]);
-	if (wrote < 0 || wrote >= (int)sizeof(deeper)) {
-		toast_error("audiobook_folder_too_deep");
-		return;
-	}
-	snprintf(folder_at, sizeof(folder_at), "%s", deeper);
-	folder_read();
-	folder_show();
-}
-
-// Back out of a folder rather than out of the browser, while there is one to
-// back out of.
-static bool folder_back_has_step(void) { return folder_at[0] != '\0'; }
-
-static bool folder_back_guard(void) {
-	if (!folder_back_has_step()) {
-		return false;
-	}
-	char *slash = strrchr(folder_at, '/');
-	if (slash) {
-		*slash = '\0';
-	} else {
-		folder_at[0] = '\0';
-	}
-	folder_read();
-	folder_show();
-	return true;
-}
-
 // A new folder costs two scans: the audiobooks are read again from it, and
 // the music library -- which passed over the old folder and read this one --
 // is scanned again without it. 2.0 starts them at once (scans need no "are
 // you sure?"); the row that does it says so under its name.
-static void folder_use_cb(lv_event_t *e) {
-	(void)e;
+static void folder_use(const char *rel) {
 	char current[AUDIOBOOKDB_FOLDER_MAX];
 	audiobookdb_folder(current, sizeof(current));
-	if (audiobookdb_folder_matches(current, folder_at)) {
+	if (audiobookdb_folder_matches(current, rel)) {
 		// Nothing changes: no scans.
 		switch_screen_return_to(audiobooksettings_screen);
 		return;
 	}
-	if (!audiobookdb_set_folder(folder_at)) {
+	if (!audiobookdb_set_folder(rel)) {
 		return;
 	}
 	folder_value_refresh();
@@ -1555,129 +1421,10 @@ static void folder_use_cb(lv_event_t *e) {
 	start_scan(NULL);
 }
 
-// A 2.0 card with a glyph before its name: a folder (a chevron after it), or
-// the accent "Use this folder" with what taking it does under the name.
-static lv_obj_t *folder_row(const lv_image_dsc_t *glyph, const char *text, const char *note, bool accent, lv_event_cb_t cb, int index) {
-	lv_obj_t *row = lv_btn_create(folder_list);
-	lv_obj_remove_style_all(row);
-	sx_card_style(row);
-	// A fixed height for a plain folder: LVGL places a content-sized row's
-	// single track at its top when a minimum height makes it taller.
-	lv_obj_set_size(row, lv_pct(100), note ? LV_SIZE_CONTENT : SX_CARD_MIN_H + 2 * SX_CARD_PAD_V);
-	lv_obj_set_style_pad_column(row, 16, 0);
-	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_scrollable(row, false);
-	// Presses bubble up to the list, so the swipe-back can start on a row.
-	lv_obj_set_event_bubble(row, true);
-	lv_obj_add_event_cb(row, cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
-
-	lv_obj_t *icon = lv_image_create(row);
-	lv_image_set_src(icon, glyph);
-	lv_obj_add_style(icon, accent ? &sx_style_icon_accent : &sx_style_icon2, 0);
-
-	lv_obj_t *column = lv_obj_create(row);
-	lv_obj_remove_style_all(column);
-	lv_obj_set_height(column, LV_SIZE_CONTENT);
-	lv_obj_set_flex_grow(column, 1);
-	lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_style_pad_row(column, 4, 0);
-	lv_obj_set_event_bubble(column, true);
-	lv_obj_set_clickable(column, false);
-
-	lv_obj_t *label = lv_label_create(column);
-	lv_obj_set_width(label, lv_pct(100));
-	lv_label_set_text(label, text);
-	lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-	lv_obj_add_style(label, accent ? &sx_style_text_accent : &sx_style_text, 0);
-	lv_obj_set_style_text_font(label, &font_ui_24, 0);
-
-	if (note) {
-		lv_obj_t *sub = lv_label_create(column);
-		lv_obj_set_width(sub, lv_pct(100));
-		lv_label_set_long_mode(sub, LV_LABEL_LONG_WRAP);
-		lv_label_set_text(sub, note);
-		lv_obj_add_style(sub, &sx_style_text2, 0);
-		lv_obj_set_style_text_font(sub, &font_ui_21, 0);
-	}
-	return row;
-}
-
-static void folder_show(void) {
-	folder_shown = true;
-	lv_obj_clean(folder_list);
-	lv_label_set_text(settingsrow_page_title(folder_screen), folder_at[0] ? folder_at : tr("audiobook_folder_card"));
-
-	char current[AUDIOBOOKDB_FOLDER_MAX];
-	audiobookdb_folder(current, sizeof(current));
-
-	if (folder_at[0]) {
-		folder_row(&icon_check, tr("audiobook_folder_use"), tr("audiobook_folder_change_note"), true, folder_use_cb, -1);
-	}
-	for (int i = 0; i < folder_count; i++) {
-		char rel[AUDIOBOOKDB_FOLDER_MAX + 256];
-		snprintf(rel, sizeof(rel), "%s%s%s", folder_at, folder_at[0] ? "/" : "", folder_names[i]);
-		// The folder in force stands out, so the way back to it is plain.
-		lv_obj_t *row = folder_row(&icon_folder, folder_names[i], NULL, audiobookdb_folder_matches(current, rel), folder_enter_cb, i);
-		lv_obj_t *chev = lv_image_create(row);
-		lv_image_set_src(chev, &icon_chevron_right);
-		lv_obj_add_style(chev, &sx_style_icon2, 0);
-	}
-	if (folder_count == 0) {
-		option_note(folder_list, "audiobook_folder_none");
-	}
-	lv_obj_scroll_to_y(folder_list, 0, LV_ANIM_OFF);
-}
-
 static void folder_open_cb(lv_event_t *e) {
 	(void)e;
-	// Opened on the folder that holds the one in force, so a change is one
-	// tap away from where the user already is; at the root when that folder
-	// is gone.
-	char current[AUDIOBOOKDB_FOLDER_MAX];
-	audiobookdb_folder(current, sizeof(current));
-	folder_at[0] = '\0';
-	char *slash = strrchr(current, '/');
-	if (slash) {
-		*slash = '\0';
-		if (folder_exists(current)) {
-			snprintf(folder_at, sizeof(folder_at), "%s", current);
-		}
-	}
-	folder_read();
-	folder_show();
-	switch_screen(folder_screen);
-}
-
-static void folder_screen_unloaded_cb(lv_event_t *e) {
-	(void)e;
-	// Nothing of the browser is kept while it is not on screen.
-	lv_obj_clean(folder_list);
-	folder_names_free();
-	folder_shown = false;
-}
-
-// Back on the browser from a page opened over it (the player, say): the
-// level it was on is read and drawn again.
-static void folder_screen_loaded_cb(lv_event_t *e) {
-	(void)e;
-	if (!folder_shown) {
-		folder_read();
-		folder_show();
-	}
-}
-
-static void build_folder_page(gui_config_t *cfg) {
-	card_root = cfg->sd_root_path;
-	folder_screen = lv_obj_create(NULL);
-	folder_list = settingsrow_page(folder_screen, cfg, "audiobook_folder");
-	settingsrow_title_corner_slots(settingsrow_page_title(folder_screen), cfg, 0);
-	lv_label_set_long_mode(settingsrow_page_title(folder_screen), LV_LABEL_LONG_DOT);
-	switcher_attach_back_gesture(folder_screen);
-	switcher_set_back_guard(folder_screen, folder_back_guard);
-	switcher_set_back_guard_peek(folder_screen, folder_back_has_step);
-	lv_obj_add_event_cb(folder_screen, folder_screen_unloaded_cb, LV_EVENT_SCREEN_UNLOADED, NULL);
-	lv_obj_add_event_cb(folder_screen, folder_screen_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
+	static const folderpick_t pick = {.use_note = "audiobook_folder_change_note", .current = audiobookdb_folder, .use = folder_use};
+	folderpick_open(&pick);
 }
 
 // --- the three options ---
@@ -2009,7 +1756,7 @@ void audiobooks_init(gui_config_t *cfg) {
 	build_section_page(cfg);
 	build_books_page(cfg);
 	build_names_page(cfg);
-	build_folder_page(cfg);
+	card_root = cfg->sd_root_path;
 	build_settings_page(cfg);
 	build_controls_page(cfg);
 	build_scan(cfg);

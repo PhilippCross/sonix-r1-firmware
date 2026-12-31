@@ -8,7 +8,7 @@
 static home_item_t order[5] = {HOME_MUSIC, HOME_FILES, HOME_YANDEX, HOME_AUDIOBOOKS, HOME_SETTINGS};
 static int count = 5;
 static unsigned saves, errors;
-const lv_image_dsc_t icon_menu_more, icon_tiles_remove, icon_menu_music, icon_menu_streaming, icon_menu_settings;
+const lv_image_dsc_t icon_menu_more, icon_tiles_remove, icon_menu_music, icon_menu_streaming, icon_menu_settings, icon_menu_plugins;
 static void (*pending_undo)(void *);
 static void *pending_user;
 int main_menu_count(void) { return count; }

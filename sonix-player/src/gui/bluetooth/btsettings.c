@@ -10,6 +10,7 @@
 #include "src/gui/bluetooth/airpodspage.h"
 #include "src/gui/bluetooth/btaudio.h"
 #include "src/gui/bluetooth/btreceiverpage.h"
+#include "src/gui/bluetooth/gamepadpage.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/sx_mini.h"
 #include "src/gui/shell/gui.h"
@@ -31,6 +32,8 @@
 #include "src/system/bluetooth/bluetooth.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/ota.h"
+#include "src/system/input/gamepad.h"
+#include "src/system/plugins/pluginstore.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/provider.h"
 
@@ -76,8 +79,9 @@ static const struct {
 	{"00:1B:66:A1:B2:C3", "Space One Pro", true},
 	{"F4:4E:FD:11:22:33", "WH-1000XM4", true},
 	{"74:5C:4B:44:55:66", "JBL Flip 6", false},
+	{"C8:3F:26:77:88:99", "Xbox Wireless Controller", false},
 };
-#define FAKE_DEVICE_COUNT 3
+#define FAKE_DEVICE_COUNT 4
 
 static bool fake_bluetooth_available(void) { return fake_on() || bluetooth_available(); }
 static bool fake_bluetooth_get_enabled(void) { return fake_on() ? fake_enabled : bluetooth_get_enabled(); }
@@ -98,6 +102,7 @@ static void fake_fill(bt_device_t *out, int i) {
 	snprintf(out->name, sizeof(out->name), "%s", FAKE_DEVICES[i].name);
 	out->paired = FAKE_DEVICES[i].paired;
 	out->connected = i == fake_connected;
+	out->input_only = out->gamepad = i == 3;
 }
 static int fake_bluetooth_get_paired(bt_device_t *out, int max) {
 	if (!fake_on()) {
@@ -328,6 +333,7 @@ static lv_obj_t *ldac_card;
 static lv_obj_t *ldac_pill[4];
 static lv_obj_t *coexist_note; // LDAC 990 and a busy Wi-Fi radio; hidden otherwise
 static lv_obj_t *more_card;
+static lv_obj_t *pad_card; // while there is a gamepad, also one on a USB dongle
 static lv_obj_t *receiver_card;
 static lv_obj_t *paired_label;
 static lv_obj_t *paired_list;
@@ -344,6 +350,7 @@ static bool drawn_scanning;
 // The device a sheet is about. Copied, so the list can be rebuilt under it.
 static char menu_mac[BT_MAC_MAX];
 static char menu_name[BT_NAME_MAX];
+static bool menu_pad; // a gamepad: what to do when it does not answer is not what headphones need
 
 // The last action requested. The radio reports the same "it worked" for
 // connect, disconnect and forget alike, so this is what picks the wording of
@@ -380,6 +387,7 @@ static void rebuild_lists(void);
 
 static lv_timer_t *pairing_timer;
 static char pairing_mac[BT_MAC_MAX];
+static bool pairing_pad;
 static char pairing_name[BT_NAME_MAX];
 static uint32_t pairing_started_ms;
 
@@ -428,18 +436,19 @@ static void pairing_watch_cb(lv_timer_t *timer) {
 	char reported[BT_NAME_MAX];
 	if (bluetooth_take_op_result(reported, sizeof(reported)) == BT_OP_FAILED) {
 		pairing_watch_stop();
-		gui_notify_popup("bt_pairing_failed");
+		gui_notify_popup(pairing_pad ? "gamepad_failed" : "bt_pairing_failed");
 		return;
 	}
 
 	// The radio was switched off, or nothing ever came of the request.
 	if (!bluetooth_get_enabled() || (lv_tick_get() - pairing_started_ms) > PAIRING_TIMEOUT_MS) {
 		pairing_watch_stop();
-		gui_notify_popup("bt_pairing_failed");
+		gui_notify_popup(pairing_pad ? "gamepad_failed" : "bt_pairing_failed");
 	}
 }
 
-static void pairing_watch_start(const char *mac, const char *name) {
+static void pairing_watch_start(const char *mac, const char *name, bool pad) {
+	pairing_pad = pad;
 	if (pairing_timer) {
 		lv_timer_delete(pairing_timer);
 		pairing_timer = NULL;
@@ -664,12 +673,13 @@ static void row_free_cb(lv_event_t *e) { free(lv_event_get_user_data(e)); }
 typedef struct {
 	char mac[BT_MAC_MAX];
 	char name[BT_NAME_MAX];
-	bool connected;
+	bool connected, gamepad;
 } dev_ref_t;
 
 static void remember(const dev_ref_t *ref) {
 	snprintf(menu_mac, sizeof(menu_mac), "%s", ref->mac);
 	snprintf(menu_name, sizeof(menu_name), "%s", ref->name);
+	menu_pad = ref->gamepad;
 }
 
 // The sheet for a known device, titled with its name: the plaque's on a tap,
@@ -730,7 +740,7 @@ static void found_clicked_cb(lv_event_t *e) {
 	}
 	// The pairing notice names the headphones, not their address.
 	bluetooth_pair(ref->mac);
-	pairing_watch_start(ref->mac, ref->name);
+	pairing_watch_start(ref->mac, ref->name, ref->gamepad);
 }
 
 // ---------------------------------------------------------------------------
@@ -831,7 +841,7 @@ static bool can_send_ldac(void) {
 // Whether the Wi-Fi radio is moving data in bulk right now: a track being
 // cached for a service or a podcast, or a firmware update downloading.
 static bool wifi_downloading(void) {
-	return stream_provider_any_downloading() || podcastcache_downloading_id() > 0 || ota_busy();
+	return stream_provider_any_downloading() || podcastcache_downloading_id() > 0 || ota_busy() || pluginstore_busy();
 }
 
 static void refresh_codec_cards(void) {
@@ -920,6 +930,7 @@ static dev_ref_t *make_ref(const bt_device_t *device) {
 		snprintf(ref->mac, sizeof(ref->mac), "%.*s", BT_MAC_MAX - 1, device->mac);
 		snprintf(ref->name, sizeof(ref->name), "%.*s", BT_NAME_MAX - 1, device->name);
 		ref->connected = device->connected;
+		ref->gamepad = device->gamepad;
 	}
 	return ref;
 }
@@ -954,7 +965,7 @@ static void add_connected(const bt_device_t *device) {
 		}
 		sx_card_subtitle(card, summary, true);
 	} else {
-		sx_card_subtitle(card, tr("connected"), true);
+		sx_card_subtitle(card, tr(device->gamepad ? "gamepad" : "connected"), true);
 	}
 	sx_card_on_click(card, paired_clicked_cb, ref);
 	lv_obj_add_event_cb(card, paired_long_pressed_cb, LV_EVENT_LONG_PRESSED, ref);
@@ -977,6 +988,9 @@ static void add_found(const bt_device_t *device) {
 		return;
 	}
 	lv_obj_t *card = device_card(found_list, device, ref);
+	if (device->gamepad) {
+		sx_card_subtitle(card, tr("gamepad"), true);
+	}
 	sx_card_on_click(card, found_clicked_cb, ref);
 }
 
@@ -1141,6 +1155,7 @@ static void poll_cb(lv_timer_t *timer) {
 	}
 
 	refresh_status_label();
+	lv_obj_set_hidden(pad_card, !gamepad_count());
 
 	// The headset's battery and the link's codec move on their own, without the
 	// device list changing: they are watched apart and cost a rebuild only when
@@ -1207,7 +1222,7 @@ static void poll_cb(lv_timer_t *timer) {
 		break;
 	case BT_OP_FAILED:
 		last_action = ACTION_NONE;
-		gui_notify_popup("bt_connect_failed");
+		gui_notify_popup(menu_pad ? "gamepad_failed" : "bt_connect_failed");
 		break;
 	default:
 		break;
@@ -1286,6 +1301,11 @@ static lv_obj_t *make_box(lv_obj_t *container) {
 	return box;
 }
 
+static void pad_clicked_cb(lv_event_t *e) {
+	(void)e;
+	switch_screen(gamepadpage_screen);
+}
+
 static void more_clicked_cb(lv_event_t *e) {
 	(void)e;
 	switch_screen(btaudio_screen);
@@ -1312,6 +1332,13 @@ void btsettings_init(gui_config_t *cfg) {
 	lv_label_set_long_mode(status_label, LV_LABEL_LONG_WRAP);
 
 	connected_list = make_box(container);
+
+	pad_card = sx_card_create(container);
+	sx_card_title(pad_card, tr("gamepad_buttons"));
+	sx_card_subtitle(pad_card, tr("gamepad_buttons_note"), false);
+	sx_card_chevron(pad_card);
+	sx_card_on_click(pad_card, pad_clicked_cb, NULL);
+	lv_obj_set_hidden(pad_card, true);
 
 	codec_card = settingsrow_pills(container, "bt_codec", &codec_pills);
 	lv_obj_set_hidden(codec_card, true);

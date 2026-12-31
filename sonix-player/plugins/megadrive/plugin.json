@@ -1,0 +1,18 @@
+{
+	"id": "megadrive",
+	"version": "1.1.0",
+	"kind": "pages",
+	"entry": "megadrive_page",
+	"screen": "megadrive_play",
+	"author": "Sonix rekkod-mod",
+	"needs": "1.6.0",
+	"name": {"en": "Mega Drive"},
+	"about": {
+		"en": "Sega Mega Drive and Genesis games", "ru": "Игры Sega Mega Drive и Genesis", "de": "Spiele für Sega Mega Drive und Genesis", "es": "Juegos de Sega Mega Drive y Genesis", "fr": "Jeux Sega Mega Drive et Genesis", "it": "Giochi Sega Mega Drive e Genesis",
+		"nl": "Spellen voor Sega Mega Drive en Genesis", "pl": "Gry Sega Mega Drive i Genesis", "pt": "Jogos de Sega Mega Drive e Genesis", "cs": "Hry pro Sega Mega Drive a Genesis", "zh": "世嘉 Mega Drive 与 Genesis 游戏", "ja": "メガドライブのゲーム"
+	},
+	"text": {
+		"en": "Put your games (.md, .gen, .bin, .smd or .zip) in Games/MD on the card. The player can be held upright or on its side. The game's own saves and save states are kept in Games/Saves.\n\nThe pad has three buttons, or six if you turn that on in the settings. The menu is behind the round button with three lines.\n\nA Bluetooth gamepad works too: the buttons on the screen go away while it is used, and Home, or Select and Start together, opens the menu.\n\nThe emulator is PicoDrive, free for non-commercial use.",
+		"ru": "Положите игры (.md, .gen, .bin, .smd или .zip) в папку Games/MD на карте. Плеер можно держать вертикально или горизонтально. Сохранения самих игр и быстрые сохранения лежат в Games/Saves.\n\nНа геймпаде три кнопки или шесть — включается в настройках. Меню открывает круглая кнопка с тремя полосками.\n\nМожно играть и Bluetooth-геймпадом: кнопки с экрана на это время исчезают, а меню открывает Home или Select вместе со Start.\n\nЭмулятор — PicoDrive, бесплатный для некоммерческого использования."
+	}
+}

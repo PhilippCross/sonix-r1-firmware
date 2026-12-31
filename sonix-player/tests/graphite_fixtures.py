@@ -62,7 +62,7 @@ if os.environ.get("SONIX_UI_TEST_YANDEX_COVERS"):
     for number, colour in enumerate([(220, 30, 30), (30, 190, 40), (30, 60, 230), (230, 220, 30), (220, 40, 220), (30, 220, 220)]):
         Image.new("RGB", (400, 400), colour).save(root / f"cover-{5000 + number}.jpg", quality=95)
 
-if os.environ.get("SONIX_UI_TEST_SAVE_LIST"):
+if os.environ.get("SONIX_UI_TEST_SAVE_LIST") or os.environ.get("SONIX_UI_TEST_SAVE_LAYOUT"):
     # A FLAC as Yandex gives it (encrypted), and one for every "flac" of Zvuk's.
     subprocess.run(["flac", "--silent", "--force", f"--output-name={root / 'native.flac'}", str(wave_path)], check=True)
     for name in ("moovfirst.mp4", "moovlast.mp4"):

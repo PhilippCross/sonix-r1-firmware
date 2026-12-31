@@ -351,7 +351,7 @@ static void remove_swipe(lv_obj_t *row, void *user) {
 }
 
 // The kinds of tile there are, a line each in the first sheet.
-typedef enum { ADD_SECTIONS, ADD_MUSIC, ADD_STREAMING, ADD_TOOLS, ADD_KINDS } add_kind_t;
+typedef enum { ADD_SECTIONS, ADD_MUSIC, ADD_STREAMING, ADD_TOOLS, ADD_PLUGINS, ADD_KINDS } add_kind_t;
 static const struct {
 	const char *name;
 	const lv_image_dsc_t *icon;
@@ -360,6 +360,7 @@ static const struct {
 	[ADD_MUSIC] = {"music", &icon_menu_music},
 	[ADD_STREAMING] = {"streaming", &icon_menu_streaming},
 	[ADD_TOOLS] = {"hometiles_tools", &icon_menu_settings},
+	[ADD_PLUGINS] = {"plugins", &icon_menu_plugins},
 };
 
 // Which of them a tile is. Every tile is one, so that whatever is taken off the
@@ -374,7 +375,7 @@ static add_kind_t kind_of(home_item_t item) {
 		return ADD_MUSIC;
 	if (item <= HOME_ZVUK || item == HOME_YANDEX_WAVE || item == HOME_YANDEX_LIKED || item == HOME_SPOTIFY || item == HOME_ZVUK_WAVE)
 		return ADD_STREAMING;
-	return ADD_TOOLS;
+	return item >= HOME_PLUGINS || item == HOME_GEARBOY || item == HOME_METRONOME ? ADD_PLUGINS : ADD_TOOLS;
 }
 
 static bool offered(home_item_t item, add_kind_t kind) {

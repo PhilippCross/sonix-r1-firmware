@@ -62,4 +62,12 @@ bool crypto_aes_ctr_available(size_t key_len);
 // unavailable AES.
 bool crypto_aes128_cbc_decrypt(const uint8_t key[CRYPTO_AES128_KEY_SIZE], const uint8_t iv[CRYPTO_AES_BLOCK_SIZE], const uint8_t *in, uint8_t *out, size_t len, bool strip_padding, size_t *out_len);
 
+#define CRYPTO_ED25519_KEY_SIZE 32
+#define CRYPTO_ED25519_SIGNATURE_SIZE 64
+
+// Whether `signature` over the `len` bytes at `msg` was made with the private half
+// of `key` (RFC 8032, plain Ed25519). False as well when libcrypto has no Ed25519,
+// or fails the RFC's own examples: what cannot be checked was not signed.
+bool crypto_ed25519_verify(const uint8_t key[CRYPTO_ED25519_KEY_SIZE], const uint8_t signature[CRYPTO_ED25519_SIGNATURE_SIZE], const void *msg, size_t len);
+
 #endif /* CRYPTO_H */
