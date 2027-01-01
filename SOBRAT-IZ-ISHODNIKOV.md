@@ -61,3 +61,22 @@ cd ../sonix-packer
 (`system-info.json` в `sonix-player/` и в `sonix-packer/assets/R1/`) или уберите эту строку: по этому
 адресу плеер ищет обновления. Подробности о составе образа и проверках — в
 [DEVELOPMENT.md](DEVELOPMENT.md) и [RELEASING.md](RELEASING.md).
+
+## Сборка плагинов
+
+```bash
+cd sonix-player
+# часть ffmpeg для видеоплеера, один раз; без неё соберутся остальные плагины
+sh plugins/video/ffmpeg.sh /путь/к/ffmpeg-7.1.5.tar.xz
+make plugins-device
+# пакеты и список к ним, подписанные своим ключом
+python3 tools/plugin_pack.py pack /путь/к/ключу.pem /путь/к/пакетам $(dirname build_plugins/device/*/plugin.json)
+```
+
+Плеер ставит только плагины, подписанные ключом, половина которого лежит в
+`src/system/plugins/plugin_key.h`. Для своих плагинов заведите свой ключ и соберите с ним
+прошивку: [docs/guides/PLUGINS.md](docs/guides/PLUGINS.md).
+
+## Движок Spotify
+
+В прошивку он не входит и собирается отдельно, вместе с пакетом для каталога плагинов: [docs/guides/SPOTIFY.md](docs/guides/SPOTIFY.md).

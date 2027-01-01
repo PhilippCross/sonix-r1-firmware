@@ -1,4 +1,5 @@
 #include "libraryscan.h"
+#include "src/gui/library/medialist.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -494,6 +495,10 @@ static void update_note_cb(void *user) {
 		}
 		break;
 
+	case LIBRARY_UPDATE_FILES:
+		medialist_refresh_visible();
+		break;
+
 	case LIBRARY_UPDATE_SCANNED:
 		// The first scan there has ever been turns Detect changes on, unless it
 		// was already set either way.
@@ -502,7 +507,7 @@ static void update_note_cb(void *user) {
 		}
 		break;
 	}
-	if (note->event == LIBRARY_UPDATE_FINISHED || note->event == LIBRARY_UPDATE_SCANNED || note->event == LIBRARY_UPDATE_REORGANIZED || note->event == LIBRARY_UPDATE_STOPPED) {
+	if (note->event == LIBRARY_UPDATE_FINISHED || note->event == LIBRARY_UPDATE_SCANNED || note->event == LIBRARY_UPDATE_REORGANIZED || note->event == LIBRARY_UPDATE_STOPPED || note->event == LIBRARY_UPDATE_FILES) {
 		lv_obj_send_event(lv_screen_active(), LV_EVENT_REFRESH, NULL);
 	}
 	free(note);

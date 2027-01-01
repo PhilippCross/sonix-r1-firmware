@@ -28,7 +28,7 @@ pub async fn track(session: &Session, id: &str) -> Result<Item, &'static str> {
     let uri = SpotifyUri::Track { id: SpotifyId::from_base62(id).map_err(|_| "invalid_id")? };
     let info = Track::get(session, &uri).await.map_err(|_| "metadata_failed")?;
     let cover = info.album.covers.0.iter().filter(|image| image.width > 0)
-        .min_by_key(|image| (image.width - 320).abs())
+        .min_by_key(|image| (image.width - 640).abs())
         .or_else(|| info.album.covers.0.first())
         .and_then(|image| image.id.to_base16().ok())
         .map(|id| format!("https://i.scdn.co/image/{id}")).unwrap_or_default();

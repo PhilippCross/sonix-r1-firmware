@@ -3,7 +3,6 @@
 // language. SONIX_UI_TEST_LANGUAGE_CHANGE=<the other language>; the first one is
 // the runner's (Russian).
 #include "src/gui/flappybird/flappybird.h"
-#include "src/gui/gearboy/gearboyplay.h"
 
 #include "lvgl/src/display/lv_display_private.h"
 
@@ -153,7 +152,7 @@ static void language_states(lv_timer_t *timer) {
 			return;
 		for (uint32_t i = 0; i < lv_display_get_default()->screen_cnt; i++) {
 			lv_obj_t *each = lv_display_get_default()->screens[i];
-			if (each == player_screen || each == gearboyplay_screen || each == flappybird_screen)
+			if (each == player_screen || each == flappybird_screen)
 				continue; // the games stop everything else
 			if (screens < LANGUAGE_PAGES - listed)
 				screen[screens++] = each;

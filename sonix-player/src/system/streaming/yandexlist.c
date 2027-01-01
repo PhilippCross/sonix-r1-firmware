@@ -30,6 +30,7 @@ typedef struct {
 	uint8_t disc_number;
 	bool available;
 	uint8_t content_type;
+	uint8_t artist_first;
 	bool remember_position;
 } detail_t;
 
@@ -285,6 +286,7 @@ static void set_detail_locked(yandexlist_t *l, int index, const yandex_track_t *
 	d->disc_number = (uint8_t)(t->disc_number > 0 && t->disc_number < 256 ? t->disc_number : 0);
 	d->available = t->available;
 	d->content_type = (uint8_t)t->content_type;
+	d->artist_first = t->artist_first;
 	d->remember_position = t->remember_position;
 }
 
@@ -438,6 +440,7 @@ static void unpack_locked(yandexlist_t *l, int index, const detail_t *d, yandex_
 	out->disc_number = d->disc_number;
 	out->available = d->available;
 	out->content_type = (yandex_content_t)d->content_type;
+	out->artist_first = d->artist_first;
 	out->remember_position = d->remember_position;
 }
 

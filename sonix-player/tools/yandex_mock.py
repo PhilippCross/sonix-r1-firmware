@@ -68,9 +68,9 @@ FILE says when a cover is asked for decides how it goes out: a number of seconds
 to wait first (0 for none), or "refuse" for a 503. Every one is printed as
 "mock: COVER <id> ...".
 
-It also gives the account three lists to save: "Дорога: лето / 2026?" (two
+It also gives the account four lists to save: "Дорога: лето / 2026?" (two
 tracks of one name among them, and one that is no longer to be had), "Two of
-them" and "Sixty".
+them", "Sixty" and "По местам" (one of its tracks by two artists).
 
 YANDEX_MOCK_KBPS=N in the environment serves the audio at N KB/s, slow
 enough to watch a download in progress (the Wi-Fi keep-alive, the cache's
@@ -210,6 +210,10 @@ if COVERS_CONTROL:
     TRACKS["201"] = track(201, "Encrypted Sine", "Mock Artist", 11, "Mock Album", 25, 9)
     TRACKS["202"] = dict(track(202, "Gone", "Mock Artist", 11, "Mock Album", 25, 10), available=False)
     MP3_ONLY.add("201")
+    # And one by two artists.
+    TRACKS["203"] = track(203, "Вместе", "Mock Artist", 11, "Mock Album", 25, 11)
+    TRACKS["203"]["artists"].append({"id": 9, "name": "Third Voice"})
+    MP3_ONLY.add("203")
 
 
 def any_track(tid):
@@ -250,7 +254,7 @@ def full_track(tid, host=None):
               "derivedColors": {"average": "#5c4a3b", "waveText": "#ffffff", "miniPlayer": "#a37f61", "accent": "#e6b38a"},
               "lyricsInfo": {"hasAvailableSyncLyrics": False, "hasAvailableTextLyrics": n % 3 == 0},
               "major": {"id": 2, "name": "SONY_MUSIC"}, "specialAudioResources": []})
-    if COVERS_CONTROL and host and (5000 <= n < 5070 or n in (102, 201)):
+    if COVERS_CONTROL and host and (5000 <= n < 5070 or n in (102, 201, 203)):
         t["coverUri"] = f"http://{host}/cover/track-{n}/%%" if n >= 5000 else f"http://{host}/cover/%%"
     return t
 
@@ -270,7 +274,7 @@ PLAYLISTS = {"3": ["103", "101"], "4": BIG_PLAYLIST,
 
 if COVERS_CONTROL:  # lists to be saved to the card (graphite_save_list.inc)
     PLAYLISTS.update({"5": ["5001", "102", "5000", "201", "202", "5002"], "6": ["5003", "5004"],
-                      "7": [str(i) for i in range(5010, 5070)]})
+                      "7": [str(i) for i in range(5010, 5070)], "8": ["5002", "203", "102", "5001"]})
 
 # The rest of the collection: liked artists and albums (ids), liked
 # playlists, the playlists made for the account, the chart, new releases.
@@ -405,7 +409,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"result": {"library": {"uid": UID, "revision": 42, "playlistUuid": "mock-uuid", "tracks": ids}}})
         if p == f"/users/{UID}/playlists/list":
             extra = [{"kind": int(k), "title": t, "trackCount": len(PLAYLISTS[k]), "owner": {"uid": UID}}
-                     for k, t in (("5", "Дорога: лето / 2026?"), ("6", "Two of them"), ("7", "Sixty")) if k in PLAYLISTS]
+                     for k, t in (("5", "Дорога: лето / 2026?"), ("6", "Two of them"), ("7", "Sixty"), ("8", "По местам")) if k in PLAYLISTS]
             return self.send_json({"result": extra + [{"kind": 3, "title": "Road Trip", "trackCount": 2, "owner": {"uid": UID}},
                                               {"kind": 4, "title": "Big Mix", "trackCount": len(BIG_PLAYLIST), "owner": {"uid": UID}}]})
         m = re.match(rf"^/users/(\d+)/playlists/(\d+)$", p)

@@ -1,4 +1,5 @@
 #include "language.h"
+#include "src/gui/plugins/plugintile.h"
 #include "src/gui/shell/sx_frame.h"
 
 #include "src/gui/fonts/fonts.h"
@@ -127,6 +128,7 @@ static void pick_cb(lv_event_t *e) {
 		fonts_set_language(lang_current());
 	} else {
 		kblayout_language_changed();
+		plugintile_language_changed();
 		keyboard_refresh_layout();
 	}
 	paint_checks();

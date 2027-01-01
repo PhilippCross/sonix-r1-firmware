@@ -206,6 +206,19 @@ static bool url_parse(const char *url, url_t *out) {
 		return false;
 	}
 	snprintf(out->path, sizeof(out->path), "%s", path);
+#ifdef HOST_BUILD
+	// The tests' own server on this port of the computer, for the servers it is told of:
+	// SONIX_HTTP_INSTEAD="18772 api.deezer.com itunes.apple.com". It is asked for /host/path.
+	const char *instead = getenv("SONIX_HTTP_INSTEAD");
+	const char *named = instead && out->secure ? strstr(instead, out->host) : NULL;
+	if (named && named > instead && named[-1] == ' ' && (!named[host_len] || named[host_len] == ' ')) {
+		int length = snprintf(out->path, sizeof(out->path), "/%s%s", out->host, path);
+		snprintf(out->host, sizeof(out->host), "127.0.0.1");
+		out->port = atoi(instead);
+		out->secure = false;
+		return length > 0 && (size_t)length < sizeof(out->path);
+	}
+#endif
 	return true;
 }
 

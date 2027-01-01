@@ -11,6 +11,7 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/nowplaying/queueundo.h"
 #include "src/gui/nowplaying/trackmenu.h"
+#include "src/gui/plugins/plugintile.h"
 #include "src/gui/shell/gui.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/sx_palette.h"
@@ -270,7 +271,7 @@ void listacts_play_album(const char *album_value, bool shuffled) {
 // The sheets
 // ---------------------------------------------------------------------------
 
-#define SHEET_ITEMS_MAX 16
+#define SHEET_ITEMS_MAX 20
 
 // What the open sheet is about. Copies: the row it came from may be rebound
 // before an item is picked.
@@ -349,6 +350,7 @@ void listacts_track_sheet(const char *path, const char *title, const char *artis
 		items[n++] = (sx_sheet_item_t){tr("show_artist"), &icon_artist, false, false, track_artist_cb, NULL};
 	}
 	items[n++] = (sx_sheet_item_t){tr("details"), &icon_file, false, false, track_details_cb, NULL};
+	n += plugintile_track_items(items + n, SHEET_ITEMS_MAX - n - extra_count, sheet_path, false, false);
 	n = add_extra(items, n, extra, extra_count);
 	sx_sheet_menu(sheet_title, sheet_subtitle[0] ? sheet_subtitle : NULL, items, n);
 }
@@ -411,6 +413,14 @@ void listacts_album_sheet(const char *album_value, const char *artist, const cha
 	if (sheet_artist[0]) {
 		items[n++] = (sx_sheet_item_t){tr("show_artist"), &icon_artist, false, false, album_artist_cb, NULL};
 	}
+	char **first = NULL;
+	library_index_t *tracks = listacts_album_tracks(sheet_album);
+	int found = listacts_collect(tracks, &first, 1);
+	library_index_close(tracks);
+	if (found > 0) {
+		n += plugintile_track_items(items + n, SHEET_ITEMS_MAX - n - extra_count, first[0], true, false);
+	}
+	listacts_paths_free(first, found);
 	n = add_extra(items, n, extra, extra_count);
 	sx_sheet_menu(sheet_title, sheet_subtitle[0] ? sheet_subtitle : NULL, items, n);
 }

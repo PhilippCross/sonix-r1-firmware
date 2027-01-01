@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(prefix="sonix-spoken-fixtures-") as temporary:
     cases = [
         ("zvuk_spoken_test", ["src/system/core/json.c"], []),
         ("zvuk_spoken_list_test", [], []),
-        ("zvuk_spoken_download_test", ["src/system/streaming/bookdownload.c", "src/system/streaming/podcastimport.c"], ["-Wl,--wrap=close", "-Wl,--wrap=rename"]),
+        ("zvuk_spoken_download_test", ["src/system/streaming/bookdownload.c", "src/system/streaming/podcastimport.c", "src/system/streaming/streamsave.c"], ["-Wl,--wrap=close", "-Wl,--wrap=rename"]),
     ]
     for name, sources, extra in cases:
         binary = root / name

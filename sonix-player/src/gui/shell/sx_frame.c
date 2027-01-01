@@ -2,6 +2,8 @@
 
 #include <stdlib.h>
 
+#include "lvgl/src/core/lv_obj_private.h" // lv_obj_repaint_cb
+
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/sx_fade.h"
 #include "src/gui/shell/sx_mini.h"
@@ -253,8 +255,69 @@ void sx_frame_slot_changed(void) {
 	sx_toast_follow_slot();
 }
 
+// ---------------------------------------------------------------------------
+// The bars over the pages
+//
+// A page reaches from the top of the glass to its foot, so a list that scrolls and a
+// desktop that turns ask for all of it to be painted again, sixty times a second, and
+// the two bars that stand still over them were painted with it: a third of the work.
+// ---------------------------------------------------------------------------
+
+static lv_obj_t *bars[2];
+
+static bool bar_hides(const lv_obj_t *bar) {
+	return !lv_obj_is_hidden(bar) && lv_obj_get_style_bg_opa(bar, LV_PART_MAIN) >= LV_OPA_MAX && lv_obj_get_style_opa(bar, LV_PART_MAIN) >= LV_OPA_MAX && lv_obj_get_style_opa_layered(bar, LV_PART_MAIN) >= LV_OPA_MAX && lv_obj_get_style_radius(bar, LV_PART_MAIN) == 0;
+}
+
+// Asked of everything that is to be repainted (tools/lvgl_draw_patch.py).
+static bool seen_of(const lv_obj_t *obj, lv_area_t *area) {
+	bool asked = false;
+	for (int i = 0; i < (int)(sizeof(bars) / sizeof(bars[0])); i++) {
+		if (!bars[i]) {
+			continue;
+		}
+		lv_area_t bar;
+		lv_obj_get_coords(bars[i], &bar);
+		if (bar.y2 < area->y1 || bar.y1 > area->y2 || (area->y1 < bar.y1 && area->y2 > bar.y2)) {
+			continue; // not behind it, or on both sides of it
+		}
+		if (!asked) {
+			// Only what lies on a page: the bars' own changes, and those of whatever
+			// stands over them, are seen.
+			const lv_obj_t *root = lv_obj_get_screen(obj);
+			if (root == lv_layer_top() || root == lv_layer_sys()) {
+				return true;
+			}
+			asked = true;
+		}
+		if (bar.x1 > 0 || bar.x2 < lv_display_get_horizontal_resolution(NULL) - 1 || !bar_hides(bars[i])) {
+			continue;
+		}
+		if (area->y1 >= bar.y1) {
+			area->y1 = bar.y2 + 1;
+		} else {
+			area->y2 = bar.y1 - 1;
+		}
+		if (area->y1 > area->y2) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void sx_frame_solid_bar(lv_obj_t *bar) {
+	for (int i = 0; i < (int)(sizeof(bars) / sizeof(bars[0])); i++) {
+		if (!bars[i]) {
+			bars[i] = bar;
+			break;
+		}
+	}
+	lv_obj_repaint_cb = seen_of;
+}
+
 void sx_frame_init(gui_config_t *cfg) {
 	frame_cfg = cfg;
 	sx_mini_init(cfg);
+	sx_frame_solid_bar(sx_mini_obj());
 	sx_fade_init(cfg);
 }

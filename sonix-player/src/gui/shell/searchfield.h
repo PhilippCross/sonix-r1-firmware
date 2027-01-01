@@ -29,6 +29,10 @@ void searchfield_on_clear(lv_obj_t *field, void (*clear)(void));
 // The keyboard of the page, with the magnifier on its accent key.
 keyboard_t *searchfield_keyboard(lv_obj_t *field, lv_event_cb_t on_accept);
 
+// The field for a value that is put in place and not looked for: without the magnifier,
+// and the accent key says "yes". Instead of searchfield_keyboard().
+keyboard_t *searchfield_value(lv_obj_t *field, lv_event_cb_t on_accept);
+
 // A fresh visit: the keyboard up and on its letters, the caret in the field.
 void searchfield_begin(lv_obj_t *field);
 

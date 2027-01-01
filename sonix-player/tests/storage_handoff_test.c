@@ -329,7 +329,6 @@ ROOT_STUB(podcastcache_set_root)
 ROOT_STUB(podcastsubs_set_root)
 ROOT_STUB(podcaststate_set_root)
 ROOT_STUB(dlna_set_root)
-ROOT_STUB(gbdb_set_root)
 ROOT_STUB(logging_attach_sd)
 ROOT_STUB(btlog_card_attach)
 

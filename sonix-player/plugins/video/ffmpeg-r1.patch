@@ -1,0 +1,887 @@
+H.264 for a MIPS32r2 processor without vector instructions, such as that of the HiBy R1:
+two points at a time in one register for what lies between points, weighted pictures and
+the transform, and arithmetic decoding that stays in registers. Bit for bit the same
+pictures. LGPL-2.1-or-later like the rest of ffmpeg. Made for ffmpeg 7.1.5.
+
+--- a/libavcodec/h264_cabac.c
++++ b/libavcodec/h264_cabac.c
+@@ -1587,6 +1587,12 @@
+     return base_ctx[cat] + ctx;
+ }
+ 
++#if ARCH_MIPS
++/* Most of a film's bits go through here: with the decoder's state in registers all along
++ * it takes two thirds of the time. */
++#define get_cabac(c, state) get_cabac_inline(c, state)
++#endif
++
+ static av_always_inline void
+ decode_cabac_residual_internal(const H264Context *h, H264SliceContext *sl,
+                                int16_t *block,
+@@ -1775,6 +1781,10 @@
+ 
+ }
+ 
++#if ARCH_MIPS
++#undef get_cabac
++#endif
++
+ static av_noinline void decode_cabac_residual_dc_internal(const H264Context *h,
+                                                           H264SliceContext *sl,
+                                                           int16_t *block,
+--- a/libavcodec/mips/Makefile
++++ b/libavcodec/mips/Makefile
+@@ -21,6 +21,7 @@
+ OBJS-$(CONFIG_VP8_DECODER)                += mips/vp8dsp_init_mips.o
+ OBJS-$(CONFIG_VP3DSP)                     += mips/vp3dsp_init_mips.o
+ OBJS-$(CONFIG_H264DSP)                    += mips/h264dsp_init_mips.o
++OBJS-$(CONFIG_H264_DECODER)               += mips/h264_words.o
+ OBJS-$(CONFIG_H264QPEL)                   += mips/h264qpel_init_mips.o
+ OBJS-$(CONFIG_H264CHROMA)                 += mips/h264chroma_init_mips.o
+ OBJS-$(CONFIG_H264PRED)                   += mips/h264pred_init_mips.o
+--- a/libavcodec/mips/cabac.h
++++ b/libavcodec/mips/cabac.h
+@@ -32,6 +32,85 @@
+ 
+ #if !HAVE_MIPS32R6 && !HAVE_MIPS64R6
+ #define get_cabac_inline get_cabac_inline_mips
++#if HAVE_MIPS32R2 && !HAVE_BIGENDIAN && CABAC_BITS == 16
++/* The same as below with less to load: the shift is counted, not looked up, the delay
++ * slots are used, and what is seldom wanted, the next two bytes, lies out of the way. */
++static av_always_inline int get_cabac_inline_mips(CABACContext *c,
++                                                  uint8_t * const state){
++    int tmp0, tmp1, tmp2, place, bit;
++
++    __asm__ volatile (
++        ".set push                                                 \n\t"
++        ".set noreorder                                            \n\t"
++        "lbu          %[bit],        0(%[state])                   \n\t"
++        "andi         %[tmp0],       %[c_range],     0xC0          \n\t"
++        "addu         %[place],      %[tables],      %[bit]        \n\t"
++        "sll          %[tmp0],       %[tmp0],        1             \n\t"
++        "addu         %[tmp0],       %[tmp0],        %[place]      \n\t"
++        /* tmp1: RangeLPS */
++        "lbu          %[tmp1],       %[lps_off](%[tmp0])           \n\t"
++        "subu         %[c_range],    %[c_range],     %[tmp1]       \n\t"
++        "sll          %[tmp0],       %[c_range],     17            \n\t"
++        "slt          %[tmp2],       %[tmp0],        %[c_low]      \n\t"
++        "beqz         %[tmp2],       1f                            \n\t"
++        /* tmp2: the state to come */
++        " lbu         %[tmp2],       %[mlps_off](%[place])         \n\t"
++        "move         %[c_range],    %[tmp1]                       \n\t"
++        "not          %[bit],        %[bit]                        \n\t"
++        "subu         %[c_low],      %[c_low],       %[tmp0]       \n\t"
++        "addu         %[place],      %[tables],      %[bit]        \n\t"
++        "lbu          %[tmp2],       %[mlps_off](%[place])         \n\t"
++        "1:                                                        \n\t"
++        "clz          %[tmp0],       %[c_range]                    \n\t"
++        "addiu        %[tmp0],       %[tmp0],        -23           \n\t"
++        "sllv         %[c_range],    %[c_range],     %[tmp0]       \n\t"
++        "sllv         %[c_low],      %[c_low],       %[tmp0]       \n\t"
++        "sb           %[tmp2],       0(%[state])                   \n\t"
++        "andi         %[tmp0],       %[c_low],       0xffff        \n\t"
++        "beqz         %[tmp0],       3f                            \n\t"
++        " andi        %[bit],        %[bit],         1             \n\t"
++        "2:                                                        \n\t"
++        ".subsection 1                                             \n\t"
++        "3:                                                        \n\t"
++        "addiu        %[tmp0],       %[c_low],       -1            \n\t"
++        "xor          %[tmp0],       %[tmp0],        %[c_low]      \n\t"
++        "clz          %[tmp0],       %[tmp0]                       \n\t"
++        "li           %[tmp1],       15                            \n\t"
++        "lhu          %[tmp2],       0(%[c_bytestream])            \n\t"
++        "subu         %[tmp1],       %[tmp1],        %[tmp0]       \n\t"
++        "wsbh         %[tmp2],       %[tmp2]                       \n\t"
++        "sll          %[tmp2],       %[tmp2],        1             \n\t"
++        "addiu        %[tmp2],       %[tmp2],        -32768        \n\t"
++        "addiu        %[tmp2],       %[tmp2],        -32767        \n\t"
++        "sllv         %[tmp2],       %[tmp2],        %[tmp1]       \n\t"
++        "addu         %[c_low],      %[c_low],       %[tmp2]       \n\t"
++#if UNCHECKED_BITSTREAM_READER
++        "b            2b                                           \n\t"
++        " addiu       %[c_bytestream], %[c_bytestream], 2          \n\t"
++#else
++        "slt          %[tmp0],       %[c_bytestream], %[c_bytestream_end] \n\t"
++        "addiu        %[tmp2],       %[c_bytestream], 2            \n\t"
++        "b            2b                                           \n\t"
++        " movn        %[c_bytestream], %[tmp2],      %[tmp0]       \n\t"
++#endif
++        ".previous                                                 \n\t"
++        ".set pop                                                  \n\t"
++    : [bit]"=&r"(bit), [tmp0]"=&r"(tmp0), [tmp1]"=&r"(tmp1), [tmp2]"=&r"(tmp2),
++      [place]"=&r"(place),
++      [c_range]"+&r"(c->range), [c_low]"+&r"(c->low),
++      [c_bytestream]"+&r"(c->bytestream)
++    : [state]"r"(state), [tables]"r"(ff_h264_cabac_tables),
++#if !UNCHECKED_BITSTREAM_READER
++      [c_bytestream_end]"r"(c->bytestream_end),
++#endif
++      [lps_off]"i"(H264_LPS_RANGE_OFFSET),
++      [mlps_off]"i"(H264_MLPS_STATE_OFFSET + 128)
++    : "memory"
++    );
++
++    return bit;
++}
++#else
+ static av_always_inline int get_cabac_inline_mips(CABACContext *c,
+                                                   uint8_t * const state){
+     mips_reg tmp0, tmp1, tmp2, bit;
+@@ -120,7 +199,106 @@
+ 
+     return bit;
+ }
++#endif /* HAVE_MIPS32R2 && !HAVE_BIGENDIAN && CABAC_BITS == 16 */
+ 
++#if HAVE_MIPS32R2 && !HAVE_BIGENDIAN && CABAC_BITS == 16
++#define get_cabac_bypass get_cabac_bypass_mips
++static av_always_inline int get_cabac_bypass_mips(CABACContext *c)
++{
++    int tmp0, tmp1, bit;
++
++    __asm__ volatile (
++        ".set push                                                 \n\t"
++        ".set noreorder                                            \n\t"
++        "sll          %[c_low],      %[c_low],       1             \n\t"
++        "andi         %[tmp0],       %[c_low],       0xffff        \n\t"
++        "beqz         %[tmp0],       3f                            \n\t"
++        " sll         %[tmp1],       %[c_range],     17            \n\t"
++        "2:                                                        \n\t"
++        "slt          %[tmp0],       %[c_low],       %[tmp1]       \n\t"
++        "subu         %[tmp1],       %[c_low],       %[tmp1]       \n\t"
++        "movz         %[c_low],      %[tmp1],        %[tmp0]       \n\t"
++        "xori         %[bit],        %[tmp0],        1             \n\t"
++        ".subsection 1                                             \n\t"
++        "3:                                                        \n\t"
++        "lhu          %[tmp1],       0(%[c_bytestream])            \n\t"
++        "wsbh         %[tmp1],       %[tmp1]                       \n\t"
++        "sll          %[tmp1],       %[tmp1],        1             \n\t"
++        "addiu        %[tmp1],       %[tmp1],        -32768        \n\t"
++        "addiu        %[tmp1],       %[tmp1],        -32767        \n\t"
++        "addu         %[c_low],      %[c_low],       %[tmp1]       \n\t"
++#if UNCHECKED_BITSTREAM_READER
++        "addiu        %[c_bytestream], %[c_bytestream], 2          \n\t"
++#else
++        "slt          %[tmp0],       %[c_bytestream], %[c_bytestream_end] \n\t"
++        "addiu        %[tmp1],       %[c_bytestream], 2            \n\t"
++        "movn         %[c_bytestream], %[tmp1],      %[tmp0]       \n\t"
++#endif
++        "b            2b                                           \n\t"
++        " sll         %[tmp1],       %[c_range],     17            \n\t"
++        ".previous                                                 \n\t"
++        ".set pop                                                  \n\t"
++    : [bit]"=&r"(bit), [tmp0]"=&r"(tmp0), [tmp1]"=&r"(tmp1),
++      [c_low]"+&r"(c->low), [c_bytestream]"+&r"(c->bytestream)
++    : [c_range]"r"(c->range)
++#if !UNCHECKED_BITSTREAM_READER
++      , [c_bytestream_end]"r"(c->bytestream_end)
++#endif
++    : "memory"
++    );
++
++    return bit;
++}
++
++#define get_cabac_bypass_sign get_cabac_bypass_sign_mips
++static av_always_inline int get_cabac_bypass_sign_mips(CABACContext *c, int val)
++{
++    int tmp0, tmp1, bit;
++
++    __asm__ volatile (
++        ".set push                                                 \n\t"
++        ".set noreorder                                            \n\t"
++        "sll          %[c_low],      %[c_low],       1             \n\t"
++        "andi         %[tmp0],       %[c_low],       0xffff        \n\t"
++        "beqz         %[tmp0],       3f                            \n\t"
++        " sll         %[tmp1],       %[c_range],     17            \n\t"
++        "2:                                                        \n\t"
++        "subu         %[tmp1],       %[c_low],       %[tmp1]       \n\t"
++        "slt          %[tmp0],       %[tmp1],        $0            \n\t"
++        "movz         %[c_low],      %[tmp1],        %[tmp0]       \n\t"
++        "subu         %[bit],        $0,             %[val]        \n\t"
++        "movz         %[bit],        %[val],         %[tmp0]       \n\t"
++        ".subsection 1                                             \n\t"
++        "3:                                                        \n\t"
++        "lhu          %[tmp1],       0(%[c_bytestream])            \n\t"
++        "wsbh         %[tmp1],       %[tmp1]                       \n\t"
++        "sll          %[tmp1],       %[tmp1],        1             \n\t"
++        "addiu        %[tmp1],       %[tmp1],        -32768        \n\t"
++        "addiu        %[tmp1],       %[tmp1],        -32767        \n\t"
++        "addu         %[c_low],      %[c_low],       %[tmp1]       \n\t"
++#if UNCHECKED_BITSTREAM_READER
++        "addiu        %[c_bytestream], %[c_bytestream], 2          \n\t"
++#else
++        "slt          %[tmp0],       %[c_bytestream], %[c_bytestream_end] \n\t"
++        "addiu        %[tmp1],       %[c_bytestream], 2            \n\t"
++        "movn         %[c_bytestream], %[tmp1],      %[tmp0]       \n\t"
++#endif
++        "b            2b                                           \n\t"
++        " sll         %[tmp1],       %[c_range],     17            \n\t"
++        ".previous                                                 \n\t"
++        ".set pop                                                  \n\t"
++    : [bit]"=&r"(bit), [tmp0]"=&r"(tmp0), [tmp1]"=&r"(tmp1),
++      [c_low]"+&r"(c->low), [c_bytestream]"+&r"(c->bytestream)
++    : [c_range]"r"(c->range), [val]"r"(val)
++#if !UNCHECKED_BITSTREAM_READER
++      , [c_bytestream_end]"r"(c->bytestream_end)
++#endif
++    : "memory"
++    );
++
++    return bit;
++}
++#else
+ #define get_cabac_bypass get_cabac_bypass_mips
+ static av_always_inline int get_cabac_bypass_mips(CABACContext *c)
+ {
+@@ -226,5 +404,6 @@
+ 
+     return res;
+ }
++#endif /* HAVE_MIPS32R2 && !HAVE_BIGENDIAN && CABAC_BITS == 16 */
+ #endif /* !HAVE_MIPS32R6 && !HAVE_MIPS64R6 */
+ #endif /* AVCODEC_MIPS_CABAC_H */
+--- a/libavcodec/mips/h264_words.c
++++ b/libavcodec/mips/h264_words.c
+@@ -0,0 +1,540 @@
++/*
++ * H.264 for MIPS32 processors without vector instructions.
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ */
++
++/**
++ * @file
++ * Two points are worked on at once, each in its own half of a word. Sums of such halves
++ * come out right even if one of them was below nothing on the way: what it took from its
++ * neighbour it gave back. All of it comes to the same bits as the plain C.
++ *
++ * Little-endian only.
++ */
++
++#include <stdint.h>
++#include <string.h>
++
++#include "libavutil/attributes.h"
++#include "libavutil/common.h"
++#include "libavutil/intreadwrite.h"
++#include "libavutil/mem_internal.h"
++#include "libavcodec/h264_parse.h"
++#include "libavcodec/rnd_avg.h"
++#include "h264_words.h"
++
++#define unlikely(x) __builtin_expect(!!(x), 0)
++#define HALVES 0x00ff00ffu
++#define BOTH(v) ((uint32_t)(v) * 0x00010001u)
++#define EVEN(w) ((w) & HALVES)
++#define ODD(w) ((w) >> 8 & HALVES)
++
++static av_noinline uint32_t clip_words(uint32_t even, uint32_t odd) // 256 more than they are, 0 to 1023
++{
++    const int a = (even & 0x3ff) - 256, b = (odd & 0x3ff) - 256;
++    const int c = (even >> 16 & 0x3ff) - 256, d = (odd >> 16 & 0x3ff) - 256;
++    return av_clip_uint8(a) | av_clip_uint8(b) << 8 | av_clip_uint8(c) << 16 | (uint32_t)av_clip_uint8(d) << 24;
++}
++
++// Four points, each 256 more than it is, and that less than 768: outside of what fits a
++// byte, to either side, the bit that says 256 is not there.
++static av_always_inline uint32_t join(uint32_t even, uint32_t odd)
++{
++    if (unlikely((even & odd & BOTH(256)) != BOTH(256)))
++        return clip_words(even, odd);
++    return EVEN(even) | EVEN(odd) << 8;
++}
++
++#define PUT(d, v) AV_WN32A(d, v)
++#define AVG(d, v) AV_WN32A(d, rnd_avg32(AV_RN32A(d), v))
++
++/* ---------------------------------------------------------------------------
++ * between the points: luma
++ * ------------------------------------------------------------------------- */
++
++// (a - 5b + 20c + 20d - 5e + f + 16) >> 5, and 256: from 176 to 591.
++static av_always_inline uint32_t six(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f)
++{
++    const uint32_t x = ((c + d) << 2) - (b + e);
++    return (x + (x << 2) + (a + f) + BOTH(256 * 32 + 16)) >> 5;
++}
++
++#define ROW(n) const uint32_t w ## n = AV_RN32(src + (n - 2) * ss), v ## n = EVEN(w ## n), o ## n = ODD(w ## n)
++#define DOWN(OP, n, a, b, c, d, e, f) \
++    OP(dst + (n) * ds, join(six(v ## a, v ## b, v ## c, v ## d, v ## e, v ## f), six(o ## a, o ## b, o ## c, o ## d, o ## e, o ## f)))
++
++#define LUMA(NAME, OP) \
++static av_noinline void NAME ## _down4x4(uint8_t *dst, const uint8_t *src, ptrdiff_t ds, ptrdiff_t ss) \
++{ \
++    ROW(0); ROW(1); ROW(2); ROW(3); ROW(4); ROW(5); \
++    DOWN(OP, 0, 0, 1, 2, 3, 4, 5); \
++    { ROW(6); DOWN(OP, 1, 1, 2, 3, 4, 5, 6); \
++    { ROW(7); DOWN(OP, 2, 2, 3, 4, 5, 6, 7); \
++    { ROW(8); DOWN(OP, 3, 3, 4, 5, 6, 7, 8); } } } \
++} \
++static av_noinline void NAME ## _down4x8(uint8_t *dst, const uint8_t *src, ptrdiff_t ds, ptrdiff_t ss) \
++{ \
++    ROW(0); ROW(1); ROW(2); ROW(3); ROW(4); ROW(5); \
++    DOWN(OP, 0, 0, 1, 2, 3, 4, 5); \
++    { ROW(6); DOWN(OP, 1, 1, 2, 3, 4, 5, 6); \
++    { ROW(7); DOWN(OP, 2, 2, 3, 4, 5, 6, 7); \
++    { ROW(8); DOWN(OP, 3, 3, 4, 5, 6, 7, 8); \
++    { ROW(9); DOWN(OP, 4, 4, 5, 6, 7, 8, 9); \
++    { ROW(10); DOWN(OP, 5, 5, 6, 7, 8, 9, 10); \
++    { ROW(11); DOWN(OP, 6, 6, 7, 8, 9, 10, 11); \
++    { ROW(12); DOWN(OP, 7, 7, 8, 9, 10, 11, 12); } } } } } } } \
++} \
++static av_always_inline void NAME ## _down(uint8_t *dst, const uint8_t *src, ptrdiff_t ds, ptrdiff_t ss, int size) \
++{ \
++    if (size == 4) \
++        NAME ## _down4x4(dst, src, ds, ss); \
++    else \
++        for (int i = 0; i < size; i += 4) \
++            for (int y = 0; y < size; y += 8) \
++                NAME ## _down4x8(dst + y * ds + i, src + y * ss + i, ds, ss); \
++} \
++/* The words begin at two before the first point and go on by twos. */ \
++static av_noinline void NAME ## _across(uint8_t *dst, const uint8_t *src, ptrdiff_t ds, ptrdiff_t ss, int size) \
++{ \
++    for (int y = size; y; y--, dst += ds, src += ss) { \
++        const uint32_t w0 = AV_RN32(src - 2), w1 = AV_RN32(src); \
++        uint32_t a = EVEN(w0), b = ODD(w0), c = EVEN(w1), d = ODD(w1); \
++        const uint8_t *from = src; \
++        uint8_t *to = dst, *const end = dst + size; \
++        do { \
++            const uint32_t w2 = AV_RN32(from + 2), w3 = AV_RN32(from + 4); \
++            const uint32_t e = EVEN(w2), f = ODD(w2), g = EVEN(w3); \
++            OP(to, join(six(a, b, c, d, e, f), six(b, c, d, e, f, g))); \
++            a = e, b = f, c = g, d = ODD(w3); \
++            from += 4, to += 4; \
++        } while (to != end); \
++    } \
++} \
++static av_noinline void NAME ## _two(uint8_t *dst, const uint8_t *a, const uint8_t *b, ptrdiff_t ds, ptrdiff_t as, ptrdiff_t bs, int size) \
++{ \
++    for (int y = size; y; y--, dst += ds, a += as, b += bs) \
++        for (int i = 0; i < size; i += 4) \
++            OP(dst + i, rnd_avg32(AV_RN32(a + i), AV_RN32A(b + i))); \
++}
++
++LUMA(put, PUT)
++LUMA(avg, AVG)
++
++// Lines of what is between two points across, not divided yet, 2560 more than it is.
++static av_noinline void lines(uint16_t *to, const uint8_t *src, ptrdiff_t ss, int size)
++{
++    for (int y = size + 5; y; y--, src += ss, to += 16) {
++        const uint32_t w0 = AV_RN32(src - 2), w1 = AV_RN32(src);
++        uint32_t a = EVEN(w0), b = ODD(w0), c = EVEN(w1), d = ODD(w1);
++        for (int i = 0; i < size; i += 4) {
++            const uint32_t w2 = AV_RN32(src + i + 2), w3 = AV_RN32(src + i + 4);
++            const uint32_t e = EVEN(w2), f = ODD(w2), g = EVEN(w3);
++            const uint32_t x = ((c + d) << 2) - (b + e), z = ((d + e) << 2) - (c + f);
++            const uint32_t even = x + (x << 2) + (a + f) + BOTH(2560), odd = z + (z << 2) + (b + g) + BOTH(2560);
++            AV_WN32A(to + i, (even & 0xffff) | odd << 16);
++            AV_WN32A(to + i + 2, even >> 16 | (odd & 0xffff0000));
++            a = e, b = f, c = g, d = ODD(w3);
++        }
++    }
++}
++
++#define ONE(a, b, c, d, e, f) \
++    do { \
++        int x = ((int)((c) + (d)) << 2) - (int)((b) + (e)); \
++        x = (x + (x << 2) + (int)((a) + (f)) + 512 - 32 * 2560) >> 10; \
++        if (unlikely(x & ~255)) \
++            x = ~x >> 31; \
++        *to = x; \
++    } while (0)
++
++static av_noinline void put_both(uint8_t *dst, const uint8_t *src, ptrdiff_t ds, ptrdiff_t ss, int size)
++{
++    LOCAL_ALIGNED_4(uint16_t, line, [16 * 21]);
++    lines(line, src - 2 * ss, ss, size);
++    for (int i = 0; i < size; i++) {
++        const uint16_t *at = line + i;
++        uint8_t *to = dst + i;
++        unsigned a = at[0], b = at[16], c = at[32], d = at[48], e = at[64];
++        for (int y = 0; y < size; y += 4, at += 64) {
++            const unsigned f = at[80], g = at[96], h = at[112], k = at[128];
++            ONE(a, b, c, d, e, f); to += ds;
++            ONE(b, c, d, e, f, g); to += ds;
++            ONE(c, d, e, f, g, h); to += ds;
++            ONE(d, e, f, g, h, k); to += ds;
++            a = e, b = f, c = g, d = h, e = k;
++        }
++    }
++}
++
++static void avg_both(uint8_t *dst, const uint8_t *src, ptrdiff_t ds, ptrdiff_t ss, int size)
++{
++    LOCAL_ALIGNED_4(uint8_t, half, [16 * 16]);
++    put_both(half, src, size, ss, size);
++    put_two(dst, dst, half, ds, ds, size, size);
++}
++
++static av_always_inline void put_same(uint8_t *dst, const uint8_t *src, ptrdiff_t stride, int size)
++{
++    for (int y = size; y; y--, dst += stride, src += stride)
++        for (int i = 0; i < size; i += 4)
++            AV_WN32A(dst + i, AV_RN32(src + i));
++}
++
++static av_always_inline void avg_same(uint8_t *dst, const uint8_t *src, ptrdiff_t stride, int size)
++{
++    for (int y = size; y; y--, dst += stride, src += stride)
++        for (int i = 0; i < size; i += 4)
++            AV_WN32A(dst + i, rnd_avg32(AV_RN32A(dst + i), AV_RN32(src + i)));
++}
++
++#define QPEL(OP, SIZE, X, Y, ...) \
++static void OP ## SIZE ## _ ## X ## Y(uint8_t *dst, const uint8_t *src, ptrdiff_t stride) \
++{ \
++    __VA_ARGS__ \
++}
++
++#define QPELS(OP, SIZE) \
++QPEL(OP, SIZE, 0, 0, OP ## _same(dst, src, stride, SIZE);) \
++QPEL(OP, SIZE, 1, 0, LOCAL_ALIGNED_4(uint8_t, h, [SIZE * SIZE]); put_across(h, src, SIZE, stride, SIZE); OP ## _two(dst, src, h, stride, stride, SIZE, SIZE);) \
++QPEL(OP, SIZE, 2, 0, OP ## _across(dst, src, stride, stride, SIZE);) \
++QPEL(OP, SIZE, 3, 0, LOCAL_ALIGNED_4(uint8_t, h, [SIZE * SIZE]); put_across(h, src, SIZE, stride, SIZE); OP ## _two(dst, src + 1, h, stride, stride, SIZE, SIZE);) \
++QPEL(OP, SIZE, 0, 1, LOCAL_ALIGNED_4(uint8_t, v, [SIZE * SIZE]); put_down(v, src, SIZE, stride, SIZE); OP ## _two(dst, src, v, stride, stride, SIZE, SIZE);) \
++QPEL(OP, SIZE, 0, 2, OP ## _down(dst, src, stride, stride, SIZE);) \
++QPEL(OP, SIZE, 0, 3, LOCAL_ALIGNED_4(uint8_t, v, [SIZE * SIZE]); put_down(v, src, SIZE, stride, SIZE); OP ## _two(dst, src + stride, v, stride, stride, SIZE, SIZE);) \
++QPEL(OP, SIZE, 1, 1, corner(OP ## _two, dst, src, src, stride, SIZE);) \
++QPEL(OP, SIZE, 3, 1, corner(OP ## _two, dst, src, src + 1, stride, SIZE);) \
++QPEL(OP, SIZE, 1, 3, corner(OP ## _two, dst, src + stride, src, stride, SIZE);) \
++QPEL(OP, SIZE, 3, 3, corner(OP ## _two, dst, src + stride, src + 1, stride, SIZE);) \
++QPEL(OP, SIZE, 2, 2, OP ## _both(dst, src, stride, stride, SIZE);) \
++QPEL(OP, SIZE, 2, 1, middle(OP ## _two, dst, src, NULL, src, stride, SIZE);) \
++QPEL(OP, SIZE, 2, 3, middle(OP ## _two, dst, src + stride, NULL, src, stride, SIZE);) \
++QPEL(OP, SIZE, 1, 2, middle(OP ## _two, dst, NULL, src, src, stride, SIZE);) \
++QPEL(OP, SIZE, 3, 2, middle(OP ## _two, dst, NULL, src + 1, src, stride, SIZE);)
++
++typedef void two_t(uint8_t *dst, const uint8_t *a, const uint8_t *b, ptrdiff_t ds, ptrdiff_t as, ptrdiff_t bs, int size);
++
++static av_always_inline void corner(two_t *two, uint8_t *dst, const uint8_t *across, const uint8_t *down, ptrdiff_t stride, int size)
++{
++    LOCAL_ALIGNED_4(uint8_t, h, [16 * 16]);
++    LOCAL_ALIGNED_4(uint8_t, v, [16 * 16]);
++    put_across(h, across, size, stride, size);
++    put_down(v, down, size, stride, size);
++    two(dst, h, v, stride, size, size, size);
++}
++
++static av_always_inline void middle(two_t *two, uint8_t *dst, const uint8_t *across, const uint8_t *down, const uint8_t *src, ptrdiff_t stride, int size)
++{
++    LOCAL_ALIGNED_4(uint8_t, one, [16 * 16]);
++    LOCAL_ALIGNED_4(uint8_t, both, [16 * 16]);
++    if (across)
++        put_across(one, across, size, stride, size);
++    else
++        put_down(one, down, size, stride, size);
++    put_both(both, src, size, stride, size);
++    two(dst, one, both, stride, size, size, size);
++}
++
++QPELS(put, 16)
++QPELS(put, 8)
++QPELS(put, 4)
++QPELS(avg, 16)
++QPELS(avg, 8)
++QPELS(avg, 4)
++
++av_cold void ff_h264_words_qpel(H264QpelContext *c)
++{
++#define SET(OP, i, SIZE, X, Y) c->OP ## _h264_qpel_pixels_tab[i][X + 4 * Y] = OP ## SIZE ## _ ## X ## Y
++#define SETS(OP, i, SIZE) \
++    SET(OP, i, SIZE, 0, 0); SET(OP, i, SIZE, 1, 0); SET(OP, i, SIZE, 2, 0); SET(OP, i, SIZE, 3, 0); \
++    SET(OP, i, SIZE, 0, 1); SET(OP, i, SIZE, 1, 1); SET(OP, i, SIZE, 2, 1); SET(OP, i, SIZE, 3, 1); \
++    SET(OP, i, SIZE, 0, 2); SET(OP, i, SIZE, 1, 2); SET(OP, i, SIZE, 2, 2); SET(OP, i, SIZE, 3, 2); \
++    SET(OP, i, SIZE, 0, 3); SET(OP, i, SIZE, 1, 3); SET(OP, i, SIZE, 2, 3); SET(OP, i, SIZE, 3, 3)
++    SETS(put, 0, 16);
++    SETS(put, 1, 8);
++    SETS(put, 2, 4);
++    SETS(avg, 0, 16);
++    SETS(avg, 1, 8);
++    SETS(avg, 2, 4);
++}
++
++/* ---------------------------------------------------------------------------
++ * between the points: chroma
++ * ------------------------------------------------------------------------- */
++
++// First across, in eighths, and one such line serves two of the picture; then down.
++#define TINT(a, b) (((a) << 3) + x * ((b) - (a)))
++#define SHADE(a, b) ((((a) << 3) + y * ((b) - (a)) + BOTH(32)) >> 6 & HALVES)
++
++#define CHROMA(NAME, OP) \
++static void NAME ## _tint8(uint8_t *dst, const uint8_t *src, ptrdiff_t stride, int h, int x, int y) \
++{ \
++    if (!(x | y)) { \
++        for (; h > 0; h--, dst += stride, src += stride) { \
++            OP(dst, AV_RN32(src)); \
++            OP(dst + 4, AV_RN32(src + 4)); \
++        } \
++        return; \
++    } \
++    if (!y) { \
++        for (; h > 0; h--, dst += stride, src += stride) { \
++            const uint32_t w0 = AV_RN32(src), w1 = AV_RN32(src + 4), a = EVEN(w0), b = ODD(w0), c = EVEN(w1), d = ODD(w1); \
++            const uint32_t e = a >> 16 | c << 16, f = c >> 16 | (uint32_t)src[8] << 16; \
++            OP(dst, ((TINT(a, b) + BOTH(4)) >> 3 & HALVES) | ((TINT(b, e) + BOTH(4)) >> 3 & HALVES) << 8); \
++            OP(dst + 4, ((TINT(c, d) + BOTH(4)) >> 3 & HALVES) | ((TINT(d, f) + BOTH(4)) >> 3 & HALVES) << 8); \
++        } \
++        return; \
++    } \
++    if (!x) { \
++        const uint32_t v0 = AV_RN32(src), v1 = AV_RN32(src + 4); \
++        uint32_t a = EVEN(v0), b = ODD(v0), c = EVEN(v1), d = ODD(v1); \
++        for (; h > 0; h--, dst += stride) { \
++            const uint32_t w0 = AV_RN32(src += stride), w1 = AV_RN32(src + 4), e = EVEN(w0), f = ODD(w0), g = EVEN(w1), k = ODD(w1); \
++            OP(dst, (((a << 3) + y * (e - a) + BOTH(4)) >> 3 & HALVES) | (((b << 3) + y * (f - b) + BOTH(4)) >> 3 & HALVES) << 8); \
++            OP(dst + 4, (((c << 3) + y * (g - c) + BOTH(4)) >> 3 & HALVES) | (((d << 3) + y * (k - d) + BOTH(4)) >> 3 & HALVES) << 8); \
++            a = e, b = f, c = g, d = k; \
++        } \
++        return; \
++    } \
++    uint32_t h0 = 0, h1 = 0, h2 = 0, h3 = 0; \
++    for (int i = -1; i < h; i++, src += stride) { \
++        const uint32_t w0 = AV_RN32(src), w1 = AV_RN32(src + 4), a = EVEN(w0), b = ODD(w0), c = EVEN(w1), d = ODD(w1); \
++        const uint32_t e = a >> 16 | c << 16, f = c >> 16 | (uint32_t)src[8] << 16; \
++        const uint32_t n0 = TINT(a, b), n1 = TINT(b, e), n2 = TINT(c, d), n3 = TINT(d, f); \
++        if (i >= 0) { \
++            OP(dst, SHADE(h0, n0) | SHADE(h1, n1) << 8); \
++            OP(dst + 4, SHADE(h2, n2) | SHADE(h3, n3) << 8); \
++            dst += stride; \
++        } \
++        h0 = n0, h1 = n1, h2 = n2, h3 = n3; \
++    } \
++} \
++static void NAME ## _tint4(uint8_t *dst, const uint8_t *src, ptrdiff_t stride, int h, int x, int y) \
++{ \
++    if (!(x | y)) { \
++        for (; h > 0; h--, dst += stride, src += stride) \
++            OP(dst, AV_RN32(src)); \
++        return; \
++    } \
++    if (!y) { \
++        for (; h > 0; h--, dst += stride, src += stride) { \
++            const uint32_t w = AV_RN32(src), a = EVEN(w), b = ODD(w), e = a >> 16 | (uint32_t)src[4] << 16; \
++            OP(dst, ((TINT(a, b) + BOTH(4)) >> 3 & HALVES) | ((TINT(b, e) + BOTH(4)) >> 3 & HALVES) << 8); \
++        } \
++        return; \
++    } \
++    uint32_t h0 = 0, h1 = 0; \
++    for (int i = -1; i < h; i++, src += stride) { \
++        const uint32_t w = AV_RN32(src), a = EVEN(w), b = ODD(w), e = x ? a >> 16 | (uint32_t)src[4] << 16 : 0; \
++        const uint32_t n0 = TINT(a, b), n1 = TINT(b, e); \
++        if (i >= 0) { \
++            OP(dst, SHADE(h0, n0) | SHADE(h1, n1) << 8); \
++            dst += stride; \
++        } \
++        h0 = n0, h1 = n1; \
++    } \
++}
++
++CHROMA(put, PUT)
++CHROMA(avg, AVG)
++
++av_cold void ff_h264_words_chroma(H264ChromaContext *c)
++{
++    c->put_h264_chroma_pixels_tab[0] = put_tint8;
++    c->put_h264_chroma_pixels_tab[1] = put_tint4;
++    c->avg_h264_chroma_pixels_tab[0] = avg_tint8;
++    c->avg_h264_chroma_pixels_tab[1] = avg_tint4;
++}
++
++/* ---------------------------------------------------------------------------
++ * two pictures by weight
++ * ------------------------------------------------------------------------- */
++
++static av_always_inline void weigh(uint8_t *at, ptrdiff_t stride, int height, int shift, int weight, int offset, int width)
++{
++    offset = (int)((unsigned)offset << shift) + (shift ? 1 << (shift - 1) : 0);
++    // 256 more than it is, before the division, must fit half a word, and be less than
++    // twice that above what fits a byte.
++    const int most = 255 * weight + offset + (256 << shift);
++    if (weight >= 0 && offset + (256 << shift) >= 0 && most < 65536 && most >> shift < 768) {
++        const uint32_t add = BOTH(offset + (256 << shift)), mask = BOTH(0xffff >> shift);
++        for (; height > 0; height--, at += stride)
++            for (int i = 0; i < width; i += 4) {
++                const uint32_t w = AV_RN32A(at + i);
++                AV_WN32A(at + i, join((EVEN(w) * weight + add) >> shift & mask, (ODD(w) * weight + add) >> shift & mask));
++            }
++        return;
++    }
++    for (; height > 0; height--, at += stride)
++        for (int i = 0; i < width; i++)
++            at[i] = av_clip_uint8((at[i] * weight + offset) >> shift);
++}
++
++static av_always_inline void weigh_two(uint8_t *dst, const uint8_t *src, ptrdiff_t stride, int height, int shift, int wd, int ws, int offset, int width)
++{
++    offset = (int)((unsigned)((offset + 1) | 1) << shift);
++    shift++;
++    const int least = FFMIN(wd, 0) * 255 + FFMIN(ws, 0) * 255 + offset + (256 << shift);
++    const int most = FFMAX(wd, 0) * 255 + FFMAX(ws, 0) * 255 + offset + (256 << shift);
++    if (least >= 0 && most < 65536 && most >> shift < 768) {
++        const uint32_t add = BOTH(offset + (256 << shift)), mask = BOTH(0xffff >> shift);
++        for (; height > 0; height--, dst += stride, src += stride)
++            for (int i = 0; i < width; i += 4) {
++                const uint32_t s = AV_RN32A(src + i), d = AV_RN32A(dst + i);
++                AV_WN32A(dst + i, join((EVEN(s) * ws + EVEN(d) * wd + add) >> shift & mask, (ODD(s) * ws + ODD(d) * wd + add) >> shift & mask));
++            }
++        return;
++    }
++    for (; height > 0; height--, dst += stride, src += stride)
++        for (int i = 0; i < width; i++)
++            dst[i] = av_clip_uint8((src[i] * ws + dst[i] * wd + offset) >> shift);
++}
++
++#define WEIGHTS(W) \
++static void weigh ## W(uint8_t *at, ptrdiff_t stride, int height, int shift, int weight, int offset) \
++{ \
++    weigh(at, stride, height, shift, weight, offset, W); \
++} \
++static void weigh_two ## W(uint8_t *dst, uint8_t *src, ptrdiff_t stride, int height, int shift, int wd, int ws, int offset) \
++{ \
++    weigh_two(dst, src, stride, height, shift, wd, ws, offset, W); \
++}
++
++WEIGHTS(16)
++WEIGHTS(8)
++WEIGHTS(4)
++
++/* ---------------------------------------------------------------------------
++ * what is left over after the prediction
++ * ------------------------------------------------------------------------- */
++
++#define HIGH_BYTES 0xff00ff00u
++
++static av_noinline void add_line(uint8_t *dst, int a, int b, int c, int d)
++{
++    dst[0] = av_clip_uint8(dst[0] + a);
++    dst[1] = av_clip_uint8(dst[1] + b);
++    dst[2] = av_clip_uint8(dst[2] + c);
++    dst[3] = av_clip_uint8(dst[3] + d);
++}
++
++/*
++ * 32768 more than it is, each number of a block is above nothing, and may be halved in
++ * its half of a word. A stream that keeps to the standard never needs more than sixteen
++ * bits on the way; what comes of one that does not is as good as anything else.
++ */
++#define MORE BOTH(32768)
++#define HALF(v) ((v) >> 1 & BOTH(0x7fff)) /* 16384 more */
++
++static av_noinline void residue(uint8_t *dst, int16_t *block, int stride)
++{
++    uint32_t w[8], t[8];
++    // The block lies on its side: a word is two of a column.
++    for (int i = 0; i < 2; i++) {
++        const uint32_t a = AV_RN32A(block + 2 * i) ^ MORE, b = AV_RN32A(block + 4 + 2 * i) ^ MORE;
++        const uint32_t c = AV_RN32A(block + 8 + 2 * i) ^ MORE, d = AV_RN32A(block + 12 + 2 * i) ^ MORE;
++        const uint32_t z0 = a + c - MORE, z1 = a - c + MORE;           // 32768 more
++        const uint32_t z2 = HALF(b) - d + BOTH(16384), z3 = b + HALF(d) - BOTH(49152); // as they are
++        w[4 * i] = z0 + z3;
++        w[4 * i + 1] = z1 + z2;
++        w[4 * i + 2] = z1 - z2;
++        w[4 * i + 3] = z0 - z3;
++        AV_WN32A(block + 2 * i, 0);
++        AV_WN32A(block + 4 + 2 * i, 0);
++        AV_WN32A(block + 8 + 2 * i, 0);
++        AV_WN32A(block + 12 + 2 * i, 0);
++    }
++    for (int i = 0; i < 2; i++) {
++        const uint32_t k = w[2 * i], l = w[2 * i + 1], m = w[2 * i + 4], n = w[2 * i + 5];
++        const uint32_t a = (k & 0xffff) | l << 16, b = k >> 16 | (l & 0xffff0000);
++        const uint32_t c = (m & 0xffff) | n << 16, d = m >> 16 | (n & 0xffff0000);
++        const uint32_t z0 = a + c + BOTH(32) - MORE, z1 = a - c + BOTH(32) + MORE;
++        const uint32_t z2 = HALF(b) - d + BOTH(16384), z3 = b + HALF(d) - BOTH(49152);
++        t[4 * i] = z0 + z3;
++        t[4 * i + 1] = z1 + z2;
++        t[4 * i + 2] = z1 - z2;
++        t[4 * i + 3] = z0 - z3;
++    }
++    for (int y = 0; y < 4; y++, dst += stride) {
++        const uint32_t v = AV_RN32A(dst), k = t[y], l = t[y + 4];
++        // Two and two of a line, and 512 more than they are.
++        const uint32_t p = k >> 6 & BOTH(0x3ff), q = l >> 6 & BOTH(0x3ff);
++        const uint32_t even = EVEN(v) + ((p & 0xffff) | q << 16) - BOTH(512), odd = ODD(v) + (p >> 16 | (q & 0xffff0000)) - BOTH(512);
++        if (unlikely((even | odd) & HIGH_BYTES))
++            add_line(dst, (int)(p & 0xffff) - 512, (int)(p >> 16) - 512, (int)(q & 0xffff) - 512, (int)(q >> 16) - 512);
++        else
++            AV_WN32A(dst, even | odd << 8);
++    }
++}
++
++static av_noinline void residue_flat(uint8_t *dst, int16_t *block, int stride)
++{
++    const int dc = (block[0] + 32) >> 6;
++    const uint32_t two = (uint32_t)dc + ((uint32_t)dc << 16);
++    block[0] = 0;
++    for (int y = 0; y < 4; y++, dst += stride) {
++        const uint32_t w = AV_RN32A(dst), even = EVEN(w) + two, odd = ODD(w) + two;
++        if (unlikely((even | odd) & HIGH_BYTES))
++            add_line(dst, dc, dc, dc, dc);
++        else
++            AV_WN32A(dst, even | odd << 8);
++    }
++}
++
++static void residue_luma(uint8_t *dst, const int *block_offset, int16_t *block, int stride, const uint8_t nnzc[5 * 8])
++{
++    for (int i = 0; i < 16; i++, block += 16) {
++        const int nnz = nnzc[scan8[i]];
++        if (!nnz)
++            continue;
++        if (nnz == 1 && block[0])
++            residue_flat(dst + block_offset[i], block, stride);
++        else
++            residue(dst + block_offset[i], block, stride);
++    }
++}
++
++static void residue_intra(uint8_t *dst, const int *block_offset, int16_t *block, int stride, const uint8_t nnzc[5 * 8])
++{
++    for (int i = 0; i < 16; i++, block += 16)
++        if (nnzc[scan8[i]])
++            residue(dst + block_offset[i], block, stride);
++        else if (block[0])
++            residue_flat(dst + block_offset[i], block, stride);
++}
++
++static void residue_chroma(uint8_t **dest, const int *block_offset, int16_t *block, int stride, const uint8_t nnzc[15 * 8])
++{
++    for (int j = 1; j < 3; j++)
++        for (int i = j * 16; i < j * 16 + 4; i++)
++            if (nnzc[scan8[i]])
++                residue(dest[j - 1] + block_offset[i], block + i * 16, stride);
++            else if (block[i * 16])
++                residue_flat(dest[j - 1] + block_offset[i], block + i * 16, stride);
++}
++
++av_cold void ff_h264_words_dsp(H264DSPContext *c, int chroma_format_idc)
++{
++    c->weight_h264_pixels_tab[0] = weigh16;
++    c->weight_h264_pixels_tab[1] = weigh8;
++    c->weight_h264_pixels_tab[2] = weigh4;
++    c->biweight_h264_pixels_tab[0] = weigh_two16;
++    c->biweight_h264_pixels_tab[1] = weigh_two8;
++    c->biweight_h264_pixels_tab[2] = weigh_two4;
++    c->h264_idct_add = residue;
++    c->h264_idct_dc_add = residue_flat;
++    c->h264_idct_add16 = residue_luma;
++    c->h264_idct_add16intra = residue_intra;
++    if (chroma_format_idc <= 1)
++        c->h264_idct_add8 = residue_chroma;
++}
+--- a/libavcodec/mips/h264_words.h
++++ b/libavcodec/mips/h264_words.h
+@@ -0,0 +1,29 @@
++/*
++ * H.264 for MIPS32 processors without vector instructions.
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ */
++
++#ifndef AVCODEC_MIPS_H264_WORDS_H
++#define AVCODEC_MIPS_H264_WORDS_H
++
++#include "libavcodec/h264chroma.h"
++#include "libavcodec/h264dsp.h"
++#include "libavcodec/h264qpel.h"
++
++// Only for pictures of 8 bits.
++void ff_h264_words_qpel(H264QpelContext *c);
++void ff_h264_words_chroma(H264ChromaContext *c);
++void ff_h264_words_dsp(H264DSPContext *c, int chroma_format_idc);
++
++#endif /* AVCODEC_MIPS_H264_WORDS_H */
+--- a/libavcodec/mips/h264chroma_init_mips.c
++++ b/libavcodec/mips/h264chroma_init_mips.c
+@@ -21,7 +21,9 @@
+ 
+ #include "libavutil/attributes.h"
+ #include "libavutil/mips/cpu.h"
++#include "config.h"
+ #include "h264chroma_mips.h"
++#include "h264_words.h"
+ 
+ 
+ av_cold void ff_h264chroma_init_mips(H264ChromaContext *c, int bit_depth)
+@@ -29,6 +31,11 @@
+     int cpu_flags = av_get_cpu_flags();
+     int high_bit_depth = bit_depth > 8;
+ 
++#if HAVE_MIPS32R2 && !HAVE_BIGENDIAN
++    if (!high_bit_depth)
++        ff_h264_words_chroma(c);
++#endif
++
+     if (have_mmi(cpu_flags)) {
+         if (!high_bit_depth) {
+             c->put_h264_chroma_pixels_tab[0] = ff_put_h264_chroma_mc8_mmi;
+--- a/libavcodec/mips/h264dsp_init_mips.c
++++ b/libavcodec/mips/h264dsp_init_mips.c
+@@ -21,13 +21,20 @@
+ 
+ #include "libavutil/attributes.h"
+ #include "libavutil/mips/cpu.h"
++#include "config.h"
+ #include "h264dsp_mips.h"
++#include "h264_words.h"
+ 
+ av_cold void ff_h264dsp_init_mips(H264DSPContext *c, const int bit_depth,
+                                   const int chroma_format_idc)
+ {
+     int cpu_flags = av_get_cpu_flags();
+ 
++#if HAVE_MIPS32R2 && !HAVE_BIGENDIAN
++    if (bit_depth == 8)
++        ff_h264_words_dsp(c, chroma_format_idc);
++#endif
++
+     if (have_mmi(cpu_flags)) {
+         if (bit_depth == 8) {
+             c->h264_add_pixels4_clear = ff_h264_add_pixels4_8_mmi;
+--- a/libavcodec/mips/h264qpel_init_mips.c
++++ b/libavcodec/mips/h264qpel_init_mips.c
+@@ -21,12 +21,19 @@
+ 
+ #include "libavutil/attributes.h"
+ #include "libavutil/mips/cpu.h"
++#include "config.h"
+ #include "h264dsp_mips.h"
++#include "h264_words.h"
+ 
+ av_cold void ff_h264qpel_init_mips(H264QpelContext *c, int bit_depth)
+ {
+     int cpu_flags = av_get_cpu_flags();
+ 
++#if HAVE_MIPS32R2 && !HAVE_BIGENDIAN
++    if (bit_depth == 8)
++        ff_h264_words_qpel(c);
++#endif
++
+     if (have_mmi(cpu_flags)) {
+         if (bit_depth == 8) {
+             c->put_h264_qpel_pixels_tab[0][0] = ff_put_h264_qpel16_mc00_mmi;

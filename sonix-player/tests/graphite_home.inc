@@ -61,7 +61,7 @@ static void home_buttons_clear(void) {
 		lv_obj_t *mark = find_visible_image(main_menu_screen, glyphs[b]);
 		assert(mark);
 		lv_area_t button = home_drawn(lv_obj_get_parent(mark));
-		for (int p = 0; p < 3; p++) {
+		for (int p = 0; p < (main_menu_count() + 5) / 6; p++) {
 			lv_obj_t *grid = lv_obj_get_child(lv_obj_get_child(home_pager(), p), 0);
 			for (uint32_t i = 0; i < lv_obj_get_child_count(grid); i++) {
 				lv_area_t tile = home_drawn(lv_obj_get_child(grid, (int)i));
@@ -102,14 +102,14 @@ static void home_states(lv_timer_t *timer) {
 	case 1: {
 		// Taken off is off, restart or no restart; and it can be put back.
 		int all = main_menu_count();
-		assert(all >= 12 && all <= HOME_TILE_LIMIT);
-		main_menu_hide(HOME_METRONOME);
+		assert(all >= 11 && all <= HOME_TILE_LIMIT);
+		main_menu_hide(HOME_EBOOKS);
 		main_menu_hide(HOME_STREAMING);
 		home_restart();
-		assert(main_menu_count() == all - 2 && !main_menu_contains(HOME_METRONOME) && !main_menu_contains(HOME_STREAMING));
+		assert(main_menu_count() == all - 2 && !main_menu_contains(HOME_EBOOKS) && !main_menu_contains(HOME_STREAMING));
 		assert(main_menu_move(HOME_STREAMING, 1));
 		home_restart();
-		assert(main_menu_count() == all - 1 && main_menu_at(1) == HOME_STREAMING && !main_menu_contains(HOME_METRONOME));
+		assert(main_menu_count() == all - 1 && main_menu_at(1) == HOME_STREAMING && !main_menu_contains(HOME_EBOOKS));
 		assert(!main_menu_move(HOME_SEARCH, 0)); // the page beside the tiles is not one of them
 
 		// A row saved before the player had its tools: they join it, once.
@@ -119,18 +119,25 @@ static void home_states(lv_timer_t *timer) {
 		config_set("home", "tiles_hidden", "");
 		home_restart();
 		assert(main_menu_at(0) == HOME_MUSIC && main_menu_at(1) == HOME_MUSIC_ALBUMS && main_menu_at(2) == HOME_FILES);
-		assert(!main_menu_contains(HOME_SEARCH) && main_menu_contains(HOME_METRONOME));
+		assert(!main_menu_contains(HOME_SEARCH) && main_menu_contains(HOME_EBOOKS));
 
-		// Eighteen of the longest names, no more, and every one of them kept.
-		static const home_item_t long_names[] = {HOME_MUSIC_ALBUM_ARTISTS, HOME_MUSIC_RECENT_PLAYED, HOME_MUSIC_MOST_PLAYED, HOME_MUSIC_RECENT_ADDED, HOME_MUSIC_FAVOURITES, HOME_MUSIC_PLAYLISTS, HOME_MUSIC_ARTISTS, HOME_MUSIC_ALBUMS, HOME_MUSIC_GENRES, HOME_MUSIC_BROWSE, HOME_MUSIC_YEARS, HOME_MUSIC_ALL};
-		static const home_item_t off[] = {HOME_FLAPPY, HOME_FILES, HOME_EBOOKS, HOME_GEARBOY, HOME_METRONOME, HOME_BT_DAC, HOME_DAC};
+		// The longest names there are, as many as fit and no more, and every one of them kept.
+		static const home_item_t long_names[] = {HOME_MUSIC_ALBUM_ARTISTS, HOME_MUSIC_RECENT_PLAYED, HOME_MUSIC_MOST_PLAYED, HOME_MUSIC_RECENT_ADDED, HOME_MUSIC_FAVOURITES, HOME_MUSIC_PLAYLISTS, HOME_MUSIC_ARTISTS, HOME_MUSIC_ALBUMS, HOME_MUSIC_GENRES, HOME_MUSIC_BROWSE, HOME_MUSIC_YEARS, HOME_MUSIC_ALL, HOME_CONTINUE_BOOK, HOME_YANDEX_LIKED, HOME_YANDEX_WAVE, HOME_AUDIOBOOKS, HOME_STREAMING, HOME_ZVUK_WAVE, HOME_NETWORKS, HOME_SETTINGS, HOME_PODCASTS, HOME_SUBSONIC};
 		main_menu_reset();
-		for (unsigned i = 0; i < sizeof(off) / sizeof(off[0]); i++)
-			main_menu_hide(off[i]);
+		while (main_menu_count())
+			main_menu_hide(main_menu_at(0));
 		for (unsigned i = 0; i < sizeof(long_names) / sizeof(long_names[0]); i++)
-			assert(main_menu_move(long_names[i], 0));
-		assert(main_menu_count() == HOME_TILE_LIMIT);
-		assert(!main_menu_move(HOME_FILES, 0) && main_menu_count() == HOME_TILE_LIMIT);
+			assert(main_menu_move(long_names[i], 0) == main_menu_available(long_names[i]));
+		int refused = 0;
+		for (int i = 0; i < HOME_ITEM_COUNT; i++) {
+			home_item_t item = (home_item_t)i;
+			if (item == HOME_SEARCH || !main_menu_available(item) || main_menu_contains(item))
+				continue;
+			bool room = main_menu_count() < HOME_TILE_LIMIT;
+			assert(main_menu_move(item, 0) == room);
+			refused += !room;
+		}
+		assert(main_menu_count() == HOME_TILE_LIMIT && refused);
 		home_item_t row[HOME_TILE_LIMIT];
 		for (int i = 0; i < HOME_TILE_LIMIT; i++)
 			row[i] = main_menu_at(i);
@@ -147,7 +154,7 @@ static void home_states(lv_timer_t *timer) {
 		assert(main_menu_count() == HOME_TILE_LIMIT - 1);
 		main_menu_reset();
 		main_menu_hide(HOME_DAC);
-		main_menu_hide(HOME_METRONOME);
+		main_menu_hide(HOME_EBOOKS);
 		hometiles_add_sheet();
 		return;
 	}
@@ -158,15 +165,15 @@ static void home_states(lv_timer_t *timer) {
 		home_click(home_layer_label("hometiles_tools"));
 		return;
 	case 3:
-		assert(home_layer_label("home_dac_tile") && home_layer_label("metronome"));
+		assert(home_layer_label("home_dac_tile") && home_layer_label("books"));
 		capture("home-add-tools");
-		home_click(home_layer_label("metronome"));
+		home_click(home_layer_label("books"));
 		return;
 	case 4: {
 		// It is there, the row has turned to it, and a line says so.
-		assert(main_menu_contains(HOME_METRONOME) && home_page() == (main_menu_count() - 1) / 6);
+		assert(main_menu_contains(HOME_EBOOKS) && home_page() == (main_menu_count() - 1) / 6);
 		char text[256];
-		snprintf(text, sizeof(text), tr("hometiles_added"), tr("metronome"));
+		snprintf(text, sizeof(text), tr("hometiles_added"), tr("books"));
 		assert(visible(find_label(lv_layer_top(), text)));
 		capture("home-added");
 		main_menu_reset();
@@ -266,6 +273,9 @@ static void home_states(lv_timer_t *timer) {
 		assert(lv_obj_get_style_shadow_width(home_tile(HOME_MUSIC), 0) == 0);
 		// Opened over the short last page, the buttons already stand where the
 		// tiles of a full one end.
+		for (home_item_t more = HOME_MUSIC_ALBUMS; main_menu_count() <= 12; more++) // two pages would be all
+			if (!main_menu_contains(more))
+				assert(main_menu_move(more, main_menu_count()));
 		home_go(2);
 		return;
 	case 14:
@@ -389,7 +399,7 @@ static void home_states(lv_timer_t *timer) {
 		home_click(lv_obj_get_parent(find_label(main_menu_screen, tr("hometiles_reset"))));
 		return;
 	case 37:
-		assert(main_menu_count() >= 12 && !visible(find_label(main_menu_screen, tr("home_empty"))));
+		assert(main_menu_count() >= 11 && !visible(find_label(main_menu_screen, tr("home_empty"))));
 		assert(home_page() == 0 && home_dots(&open) == (main_menu_count() + 5) / 6 && open == 0);
 		capture("home-restored");
 		// Whatever was taken off before the reset is back with it: there is
@@ -422,6 +432,9 @@ static void home_states(lv_timer_t *timer) {
 		// into view with it.
 		while (main_menu_count() > 13)
 			main_menu_hide(main_menu_at(0));
+		for (home_item_t more = HOME_MUSIC_ALBUMS; main_menu_count() <= 12; more++)
+			if (!main_menu_contains(more))
+				assert(main_menu_move(more, main_menu_count()));
 		assert(main_menu_count() == 13);
 		home_go(2);
 		return;
@@ -494,7 +507,15 @@ static void home_states(lv_timer_t *timer) {
 		HOME_CHECK(tileedit_active(), "the plus of a full launcher shuts the mode");
 		tileedit_close();
 		return;
-	case 53: {
+	case 53: // the last page of a full launcher is there to be turned to
+		assert(home_dots(&open) == 4);
+		home_go(3);
+		return;
+	case 54:
+		assert(home_page() == 3 && home_dots(&open) == 4 && open == 3);
+		capture("home-fourth-page");
+		return;
+	case 55: {
 		// Any number of tiles put on, taken off and moved, in no order: the glass
 		// shows what the list says, the list has nothing twice, and a restart
 		// changes none of it.
@@ -524,7 +545,7 @@ static void home_states(lv_timer_t *timer) {
 				home_restart();
 			assert(main_menu_count() == n);
 			int drawn = 0;
-			for (int page = 0; page < 3; page++) {
+			for (int page = 0; page < HOME_TILE_LIMIT / HOME_CUSTOM_SLOTS; page++) {
 				lv_obj_t *box = lv_obj_get_child(home_pager(), page), *grid = lv_obj_get_child(box, 0);
 				if (lv_obj_is_hidden(box))
 					continue;

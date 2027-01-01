@@ -751,6 +751,10 @@ static void read_device_props(dbus_reader_t *r, btstack_device_t *dev) {
 			uint32_t raw = 0;
 			dbus_r_u32(r, &raw);
 			dev->cod = (unsigned)raw;
+		} else if (strcmp(key, "Icon") == 0 && strcmp(sig, "s") == 0) {
+			char icon[32];
+			dbus_r_string(r, icon, sizeof(icon));
+			dev->gamepad = strcmp(icon, "input-gaming") == 0;
 		} else if (strcmp(key, "UUIDs") == 0 && strcmp(sig, "as") == 0) {
 			dbus_array_iter_t uuids;
 			if (dbus_r_array_begin(r, "s", &uuids)) {

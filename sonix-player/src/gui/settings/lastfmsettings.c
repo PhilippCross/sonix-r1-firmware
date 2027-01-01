@@ -19,7 +19,10 @@
 #include "src/system/net/wifi.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
+#include "src/system/plugins/listenlog.h"
+#include "src/system/plugins/plugins.h"
 #include "src/system/streaming/podcastcache.h"
+#include "src/system/streaming/provider.h"
 #include "src/system/streaming/radio.h"
 
 #define TICK_MS 1000
@@ -310,6 +313,34 @@ static void login_finished(const lastfm_status_t *st) {
 // the timer: what is playing, and the page while it is on screen
 // ---------------------------------------------------------------------------
 
+// For the log the plugins read (listenlog.h).
+static void note_listen(bool playing, const char *file, double position, double duration) {
+	listenlog_now_t now = {.playing = playing, .file = file, .source = "card", .position = position, .duration = duration, .title = "", .artist = "", .album = "", .genre = ""};
+	static radio_station_t station;
+	if (radio_is_active()) {
+		if (!radio_current_station(&station))
+			return;
+		now.source = "radio";
+		now.playing = radio_is_playing() && !radio_is_connecting();
+		now.title = station.name;
+		now.file = "";
+		now.position = now.duration = 0;
+	} else {
+		const char *tags_file = NULL;
+		const song_metadata_t *m = device_state_loaded_metadata(&tags_file);
+		const stream_provider_t *service = stream_provider_for_path(file);
+		now.source = podcastcache_is_episode(file) ? "podcast" : audiobook_is_playing() ? "book" : service ? service->id : "card";
+		if (file[0] && tags_file && !strcmp(tags_file, file)) {
+			now.title = m->title;
+			now.artist = m->artist[0] ? m->artist : m->album_artist;
+			now.album = m->album;
+			now.genre = m->genre;
+			now.year = m->year;
+		}
+	}
+	listenlog_note(&now);
+}
+
 static void tick_cb(lv_timer_t *t) {
 	(void)t;
 	char file[512];
@@ -324,6 +355,9 @@ static void tick_cb(lv_timer_t *t) {
 	playcount_playback_t counted = {
 		.playing = playing, .file = file, .position = position, .duration = duration, .skip = skip};
 	playcount_note_playback(&counted);
+
+	if (plugins_listen())
+		note_listen(playing, file, position, duration);
 
 	if (lastfm_active()) {
 		lastfm_playback_t now = {0};

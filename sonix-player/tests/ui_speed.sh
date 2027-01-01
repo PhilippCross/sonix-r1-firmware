@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.." || exit 1
 out=$1
 [ -n "${2:-}" ] && export SONIX_UI_TEST_BINARY=$2
 mkdir -p "$out"
-SONIX_PERF=3600 SONIX_UI_TEST_SPEED=1 bash tests/run_graphite_ui.sh "$out" > "$out/runner.log" 2>&1
+SONIX_PERF=3600 SONIX_UI_TEST_SPEED=${SONIX_UI_TEST_SPEED:-1} bash tests/run_graphite_ui.sh "$out" > "$out/runner.log" 2>&1
 card=$(sed -n 's/^Disposable fixtures retained: \(\/tmp\/sonix-graphite-test\.[A-Za-z0-9]*\)$/\1/p' "$out/runner.log")
 [ -n "$card" ] && rm -rf "$card" # 300 MB of a RAM disk a run
 python3 - "$out/800/run.log" <<'PY'

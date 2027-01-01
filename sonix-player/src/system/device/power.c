@@ -20,7 +20,6 @@
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/audio/audio.h"
 #include "src/system/audio/headset.h"
-#include "src/system/audio/metronome.h"
 #include "src/system/audio/usbdac.h"
 #include "src/system/bluetooth/bluetooth.h"
 #include "src/system/bluetooth/btreceiver.h"
@@ -33,13 +32,14 @@
 #include "src/system/device/led.h"
 #include "src/system/device/sysinfo.h"
 #include "src/system/device/usb.h"
-#include "src/system/gearboy/gearboy.h"
+#include "src/system/plugins/pluginscreen.h"
 #include "src/system/lastfm/lastfm.h"
 #include "src/system/library/audiobookdb.h"
 #include "src/system/library/library.h"
 #include "src/system/net/wifi.h"
 #include "src/system/net/wifitransfer.h"
 #include "src/system/playback/device_state.h"
+#include "src/system/plugins/pluginstore.h"
 #include "src/system/remote/airplay.h"
 #include "src/system/remote/dlna.h"
 #include "src/system/remote/sonixlink.h"
@@ -662,7 +662,7 @@ static bool wifi_in_use(void) {
 		   dlna_get_enabled() || sonixlink_get_enabled() ||
 		   wifitransfer_get_enabled() || stream_provider_any_network_wanted() ||
 		   podcastcache_downloading_id() > 0 || podcastcache_network_wanted() || podcastdl_busy() ||
-		   lastfm_network_wanted() || ota_busy();
+		   lastfm_network_wanted() || ota_busy() || pluginstore_busy();
 }
 
 // Pushes the next suspend attempt out by the anti-hammer delay. A radio that has
@@ -719,12 +719,12 @@ static bool player_is_busy(bool playing, uint32_t input_idle) {
 		   input_idle < power_tick_ms() * 4 ||	   // a key just pressed
 		   usbdac_is_active() ||				   // a computer feeding the DAC
 		   usb_storage_active() ||				   // the card exported over USB
-		   gearboy_running() ||					   // the emulator
+		   pluginscreen_awake() ||				   // a game or a film of a plugin's
 		   library_scan_running() || library_playlist_stage_busy() || // local database writes
 		   audiobookdb_scan_running() || wifitransfer_running() || dlna_running() || airplay_running() ||
 		   sonixlink_is_connected() || // a phone driving the player, not a switch left on
 		   stream_provider_any_downloading() || podcastcache_downloading_id() > 0 ||
-		   ota_busy(); // a firmware update being fetched
+		   ota_busy() || pluginstore_busy(); // a firmware update or a plugin being fetched
 }
 
 static void park_bluetooth_now(void) {
@@ -1743,9 +1743,9 @@ static void power_timer_cb(lv_timer_t *timer) {
 	// comes in over A2DP, so neither of the first two answers says anything
 	// about it. Streaming rather than merely active, because the mode left on
 	// with the phone paused is exactly the idle state the timer exists for.
-	// The metronome counts as music: a player clicking in a pocket with the
-	// screen dark must not go to sleep under it.
-	bool playing = (audio_get_status() == AUDIO_STATUS_PLAYING) || radio_is_playing() || btreceiver_is_streaming() || metronome_running();
+	// A plugin that sounds counts as music: a metronome clicking in a pocket with
+	// the screen dark must not go to sleep under it.
+	bool playing = (audio_get_status() == AUDIO_STATUS_PLAYING) || radio_is_playing() || btreceiver_is_streaming() || pluginscreen_sounds();
 	if (playing) {
 		g_last_playing_ms = now;
 	}

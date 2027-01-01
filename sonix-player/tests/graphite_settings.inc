@@ -213,7 +213,7 @@ static void settings_pictures(lv_obj_t *root, const char *name) {
 }
 
 extern lv_obj_t *wireless_screen, *wifisettings_screen, *btsettings_screen, *airplay_screen, *dlna_screen;
-extern lv_obj_t *sonixlink_screen, *wifitransfer_screen, *dacpage_screen, *metronomepage_screen;
+extern lv_obj_t *sonixlink_screen, *wifitransfer_screen, *dacpage_screen;
 
 // A message is shown to its last word, however long the language makes it.
 static void settings_toasts(void) {
@@ -385,7 +385,7 @@ static void settings_states(lv_timer_t *timer) {
 	}
 	case 8: { // from page to page along the chevrons, then the pages with tiles for a way in
 		lv_obj_t *const others[] = {wireless_screen, wifisettings_screen, btsettings_screen, airplay_screen, dlna_screen,
-									sonixlink_screen, wifitransfer_screen, dacpage_screen, metronomepage_screen};
+									sonixlink_screen, wifitransfer_screen, dacpage_screen};
 		static unsigned next_other;
 		lv_obj_t *front = lv_screen_active();
 		// Some rows ask a question or say something instead: read, and out of the way.

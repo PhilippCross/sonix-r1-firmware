@@ -14,9 +14,10 @@
 //   <music>/yandex/<Album artist>/<Album (Year)>/<NN - Title>.<ext>   an album
 //
 // (Up to 1.5.5 it was "Yandex Music", and a single track went to its album's folder.)
-// <music> is the first of the folders the library scan is limited to, when it
-// is limited ("Settings > Library > Folders"), and otherwise "Music" at the
-// root of the card -- so the files are always somewhere the scan reads. A
+// <music>, and whether tracks and lists go by artist or by album instead, is the
+// listener's to say (saveplan.h); until then it is the first of the folders the
+// library scan is limited to, else "Music" at the root of the card -- so the files
+// are somewhere the scan reads. A
 // record of several discs numbers its files "D-NN - Title". Names lose what
 // FAT forbids (podcastdl_safe_name). Beside the files, the album's cover.jpg.
 //
@@ -54,7 +55,7 @@ bool yandexdl_track(const yandex_track_t *track);
 // again, so the same button brings a playlist up to date. Stops by itself, saying
 // so, when the card is nearly full or the tracks stop coming.
 bool yandexdl_list(yandexlist_t *list, const char *title);
-// Where on the card it would go: "Music/yandex/<Playlist>".
+// Where on the card it would go, as things are set: "Music/yandex/<Playlist>".
 void yandexdl_list_folder(const char *title, char *out, size_t size);
 // Whether the list of that name is being saved or waits its turn.
 bool yandexdl_list_active(const char *title);
@@ -73,10 +74,11 @@ bool yandexdl_local_episode(const yandex_track_t *episode, char *out, size_t siz
 
 typedef struct {
 	bool active;	// something is queued or downloading
+	bool stopped;	// all of it was called off; `active` until the file in hand is let go
 	int done;		// files saved (or already there) since the queue was last empty
 	int failed;		// files that could not be saved, same span
 	int queued;		// tracks still waiting, an album not yet expanded counting as one
-	int percent;	// of the file in progress, -1 when unknown
+	int percent;	// of the file in progress, or of the whole book, -1 when unknown
 	char title[96]; // the file in progress
 } yandexdl_status_t;
 void yandexdl_status(yandexdl_status_t *out);

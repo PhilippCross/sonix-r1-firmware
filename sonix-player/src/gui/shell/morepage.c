@@ -3,13 +3,10 @@
 #include "lvgl/lvgl.h"
 
 #include "src/gui/audio/dacpage.h"
-#include "src/gui/audio/metronomepage.h"
 #include "src/gui/bluetooth/btreceiverpage.h"
 #include "src/gui/ebook/ebookpage.h"
 #include "src/gui/flappybird/flappybird.h"
-#include "src/gui/gearboy/gearboypage.h"
 #include "src/gui/shell/icons.h"
-#include "src/system/audio/metronome.h"
 #include "src/system/core/lang.h"
 
 #include <stdio.h>
@@ -20,10 +17,6 @@
 // on while they run.
 static void dac_description(char *text, size_t size) { snprintf(text, size, "%s", tr("tile_dac_sub")); }
 static void bt_dac_description(char *text, size_t size) { snprintf(text, size, "%s", tr("tile_bt_dac_sub")); }
-static void metronome_description(char *text, size_t size) { snprintf(text, size, "%d %s", metronome_bpm(), tr("unit_bpm")); }
-#if GB_CORE
-static void gearboy_description(char *text, size_t size) { snprintf(text, size, "%s", tr("tile_gearboy_sub")); }
-#endif
 static void books_description(char *text, size_t size) { snprintf(text, size, "%s", tr("tile_books_sub")); }
 static void flappy_description(char *text, size_t size) { snprintf(text, size, "%s", tr("tile_flappy_sub")); }
 
@@ -43,16 +36,6 @@ bool morepage_tool_entry(home_item_t item, grid_entry_t *out) {
 		// stays while it is being played through.
 		*out = (grid_entry_t){"home_bt_dac", &icon_menu_bt_dac_tile, &btreceiverpage_screen, NULL, bt_dac_description};
 		return true;
-	case HOME_METRONOME:
-		*out = (grid_entry_t){"metronome", &icon_menu_metronome_tile, &metronomepage_screen, NULL, metronome_description};
-		return true;
-#if GB_CORE
-	// The Game Boy emulator. Present only when the binary was built with
-	// GB=1 (see the Makefile).
-	case HOME_GEARBOY:
-		*out = (grid_entry_t){"gearboy", &icon_menu_gearboy_tile, &gearboypage_screen, NULL, gearboy_description};
-		return true;
-#endif
 	case HOME_EBOOKS:
 		// An action rather than a screen: the shelf reads the Ebook folder again
 		// every time it is opened, so a book copied onto the card turns up

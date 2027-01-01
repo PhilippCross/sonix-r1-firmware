@@ -1,0 +1,15 @@
+{
+	"id": "nes",
+	"version": "1.1.1",
+	"kind": "pages",
+	"entry": "nes_page",
+	"screen": "nes_play",
+	"author": "Sonix rekkod-mod",
+	"needs": "1.6.0",
+	"name": "NES",
+	"about": "Nintendo",
+	"text": {
+		"en": "NES and Famicom games. Put your games (.nes or .zip) in Games/NES on the card. The player can be held upright or on its side. The game's own saves and save states are kept in Games/Saves.\n\nIn light gun games, touch the picture to shoot. The menu is behind the round button with three lines.\n\nA Bluetooth gamepad works too: the buttons on the screen go away while it is used, and Home, or Select and Start together, opens the menu.\n\nThe emulator is QuickNES (GPL-2.0).",
+		"ru": "Игры NES, Famicom и Dendy. Положите игры (.nes или .zip) в папку Games/NES на карте. Плеер можно держать вертикально или горизонтально. Сохранения самих игр и быстрые сохранения лежат в Games/Saves.\n\nВ играх для светового пистолета стреляйте, касаясь картинки. Меню открывает круглая кнопка с тремя полосками.\n\nМожно играть и Bluetooth-геймпадом: кнопки с экрана на это время исчезают, а меню открывает Home или Select вместе со Start.\n\nЭмулятор — QuickNES (GPL-2.0)."
+	}
+}

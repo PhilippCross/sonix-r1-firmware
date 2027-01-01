@@ -18,4 +18,9 @@ bool streaming_home_entry(const char *id, grid_entry_t *entry);
 
 void streaming_description(char *text, size_t size);
 
+// A plugin came or went: a service may have become usable, or stopped being so.
+void streaming_plugins_changed(void);
+// Puts the service on the page if it is not there; for one that was just installed.
+void streaming_service_add(const char *id);
+
 #endif /* STREAMING_H */

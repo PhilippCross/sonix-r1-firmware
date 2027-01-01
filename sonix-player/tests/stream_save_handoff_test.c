@@ -75,14 +75,7 @@ static int fixture_stat(const char *path, struct stat *st) {
 	return -1;
 }
 const char *tr(const char *key) { return key; }
-char **library_scan_folders(int *n) {
-	*n = 0;
-	return NULL;
-}
-void library_scan_folders_free(char **p, int n) {
-	(void)p;
-	(void)n;
-}
+#include "tests/saveplan_stub.inc"
 void podcastdl_safe_name(const char *s, const char *fallback, char *out, size_t size) { snprintf(out, size, "%s", s[0] ? s : fallback); }
 static void metadata_wait(void) {
 	assert(fcntl(pin, F_GETFD) >= 0);
@@ -234,9 +227,9 @@ static void run(bool loose, bool no_pin, bool cancel_album, bool cancel_file) {
 	strcpy(t.artist, "Artist");
 	char why[256];
 #ifdef TEST_YANDEX
-	assert(!save_track(&t, loose, 1, why, sizeof(why), NULL, 0));
+	assert(!save_track(&t, &PLAN, loose, 1, why, sizeof(why), NULL, 0));
 #else
-	assert(!save_track(&t, loose, 1, why, sizeof(why)));
+	assert(!save_track(&t, &PLAN, loose, 1, why, sizeof(why)));
 #endif
 	assert(why[0]);
 	if (no_pin) {

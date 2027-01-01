@@ -1852,8 +1852,17 @@ static void thumb_timer_cb(lv_timer_t *timer) {
 	}
 }
 
+static void rebind_all_panels(void);
+static void head_look_again(panel_t *p);
+static bool other_covers; // files have been given another picture (medialist_covers_changed)
+
 // covertone has new tones or thumbnails: the rows on screen look again.
 static void covers_changed(void) {
+	if (other_covers) {
+		other_covers = false;
+		rebind_all_panels();
+		head_look_again(&panel_tracks);
+	}
 	if (thumb_timer) {
 		lv_timer_resume(thumb_timer);
 	}
@@ -1926,6 +1935,13 @@ static void rebind_all_panels(void) {
 	}
 }
 
+// The rows are bound to what there is now, and once more when the albums' small pictures
+// have been made of it.
+void medialist_covers_changed(void) {
+	other_covers = true;
+	rebind_all_panels();
+}
+
 void medialist_set_quality_badges(bool on) {
 	load_view_settings();
 	if (quality_badges == on) {
@@ -1957,8 +1973,6 @@ int medialist_artist_lists(void) {
 	load_view_settings();
 	return artist_lists;
 }
-
-static void rebind_all_panels(void);
 
 void medialist_set_show_artist(bool on, int lists) {
 	load_view_settings();
@@ -4031,6 +4045,12 @@ static void head_large_cb(int64_t album_id, int size, const lv_image_dsc_t *dsc,
 	head_large_take(p, dsc);
 	p->head_has_large = true;
 	head_cover_show(p, &p->head_large_dsc);
+}
+
+static void head_look_again(panel_t *p) {
+	if (p->head && !p->head_ticket) {
+		p->head_ticket = covertone_thumb_async(p->album_id, COVERTONE_THUMB_LARGE, head_large_cb, p);
+	}
 }
 
 // The page's colours: the gradient behind everything (made once per album),

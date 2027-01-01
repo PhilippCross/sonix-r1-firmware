@@ -47,6 +47,7 @@ typedef struct {
 	bool input_only; // a remote control, a keyboard: something to press, not
 					 // to listen through. A headset that also advertises HID
 					 // is not one -- it says A2DP as well
+	bool gamepad;	 // and what is pressed there are games (gamepad.h)
 	int rssi; // scan results only, 0 when unknown
 } bt_device_t;
 

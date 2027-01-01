@@ -543,7 +543,7 @@ static int fetch_new_segments(hls_t *h, int max_segments) {
 		char *body = NULL;
 		size_t body_len = 0;
 		if (!http_get(abs, &body, &body_len, SEGMENT_MAX, FETCH_TIMEOUT_SECS)) {
-			fprintf(stderr, "hls: segment did not arrive: %s\n", http_last_error());
+			fprintf(stderr, "hls: segment did not arrive: %s\n", http_last_error() ? http_last_error() : "no reason given");
 			continue;
 		}
 		if (body_len == 0) {
@@ -645,7 +645,7 @@ hls_t *hls_open(const char *url, char *why, size_t why_size) {
 	// has to be resolved against that edge.
 	if (!http_get(url, &text, &text_len, MANIFEST_MAX, FETCH_TIMEOUT_SECS)) {
 		if (why && why_size) {
-			snprintf(why, why_size, "%s", http_last_error());
+			snprintf(why, why_size, "%s", http_last_error() ? http_last_error() : "");
 		}
 		return NULL;
 	}
@@ -684,7 +684,7 @@ hls_t *hls_open(const char *url, char *why, size_t why_size) {
 		text_len = 0;
 		if (!http_get(h->media_url, &text, &text_len, MANIFEST_MAX, FETCH_TIMEOUT_SECS)) {
 			if (why && why_size) {
-				snprintf(why, why_size, "%s", http_last_error());
+				snprintf(why, why_size, "%s", http_last_error() ? http_last_error() : "");
 			}
 			free(h);
 			return NULL;

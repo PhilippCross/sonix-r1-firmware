@@ -42,23 +42,35 @@ static bool monochrome_covers;
 
 static theme_palette_t *active = &palette_dark;
 
-// Existing preset indices remain stable; neutral gray is appended last.
-// Graphite and cover-derived colours use their own persisted identifiers.
-static const lv_color_t ACCENT_COLORS[THEME_ACCENT_COUNT] = {
-	LV_COLOR_MAKE(53, 132, 228),  // blue (#3584e4)
-	LV_COLOR_MAKE(255, 120, 0),	  // orange (#ff7800)
-	LV_COLOR_MAKE(229, 165, 10),  // yellow (#e5a50a)
-	LV_COLOR_MAKE(46, 194, 126),  // green (#2ec27e)
-	LV_COLOR_MAKE(145, 65, 172),  // purple (#9141ac)
-	LV_COLOR_MAKE(213, 97, 153),  // pink (#d56199)
-	LV_COLOR_MAKE(184, 184, 184), // gray; its light-theme counterpart is below
+// The index is what the config keeps, so a colour never changes its place here and
+// a new one goes to the end; the order they are offered in is the page's own
+// (appearance.c). Graphite and cover-derived colours have their own identifiers.
+//
+// One hue in two steps, for the dark theme and for the light one, all worked out in
+// OKLCH: even in lightness as far as the hue lets them be (a yellow has to be light, a
+// blue cannot), 3:1 or better against the page and the cards, 4:1 or better under the
+// ink that stands on them, and no two of them closer than 7 hundredths of OKLab. Each
+// is a colour RGB565 has, so the glass shows the one written here.
+static const uint32_t ACCENT_COLORS[THEME_ACCENT_COUNT][2] = {
+	{0x105dc6, 0x5292ef}, // blue: light theme, dark theme
+	{0xc65d08, 0xf78e39}, // orange
+	{0xad7908, 0xf7be39}, // yellow
+	{0x108242, 0x52cb84}, // green
+	{0x8434ad, 0xbd75e7}, // purple
+	{0xc63c8c, 0xef8ebd}, // pink
+	{0x626262, 0xb8b8b8}, // gray
+	{0xc62418, 0xf76152}, // red
+	{0xa51852, 0xde417b}, // raspberry
+	{0x8c4d29, 0xce8663}, // copper
+	{0x846d4a, 0xd6c394}, // sand
+	{0x5a8a10, 0xb5df52}, // lime
+	{0x107d7b, 0x52cfc6}, // turquoise
+	{0x007dad, 0x5ac7ef}, // sky blue
+	{0x4a3cbd, 0x8c82e7}, // indigo
 };
 static int accent_index = THEME_ACCENT_GRAPHITE;
 
 lv_color_t theme_accent_preset(int index) {
-	if (index == THEME_ACCENT_GRAY) {
-		return sx_hex(dark_selected ? 0xB8B8B8 : 0x626262);
-	}
 	if (index == THEME_ACCENT_GRAPHITE) {
 		return sx_hex(dark_selected ? SX_D_ACCENT : SX_L_ACCENT);
 	}
@@ -70,7 +82,7 @@ lv_color_t theme_accent_preset(int index) {
 	if (index < 0 || index >= THEME_ACCENT_COUNT) {
 		index = 0;
 	}
-	return ACCENT_COLORS[index];
+	return sx_hex(ACCENT_COLORS[index][dark_selected]);
 }
 
 int theme_get_accent(void) { return accent_index; }

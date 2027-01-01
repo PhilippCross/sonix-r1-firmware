@@ -1,4 +1,8 @@
 #include "gui.h"
+#include "src/gui/plugins/pluginpage.h"
+#include "src/gui/plugins/plugintile.h"
+#include "src/gui/plugins/screenpage.h"
+#include "src/gui/plugins/storepage.h"
 #include "src/gui/shell/lowbattery.h"
 
 #include <pthread.h>
@@ -12,13 +16,13 @@
 
 #include "src/gui/audio/dacpage.h"
 #include "src/gui/audio/eqsettings.h"
-#include "src/gui/audio/metronomepage.h"
 #include "src/gui/audio/msebsettings.h"
 #include "src/gui/audio/peqautoeq.h"
 #include "src/gui/audio/peqsettings.h"
 #include "src/gui/bluetooth/airpodspage.h"
 #include "src/gui/bluetooth/btaudio.h"
 #include "src/gui/bluetooth/btreceiverpage.h"
+#include "src/gui/bluetooth/gamepadpage.h"
 #include "src/gui/bluetooth/btsettings.h"
 #include "src/gui/ebook/ebookcovers.h"
 #include "src/gui/ebook/ebookmarkspage.h"
@@ -27,9 +31,6 @@
 #include "src/gui/ebook/ebooksettings.h"
 #include "src/gui/flappybird/flappybird.h"
 #include "src/gui/fonts/fonts.h"
-#include "src/gui/gearboy/gearboypage.h"
-#include "src/gui/gearboy/gearboyplay.h"
-#include "src/gui/gearboy/gearboysettings.h"
 #include "src/gui/library/audiobookextras.h"
 #include "src/gui/library/audiobooks.h"
 #include "src/gui/library/browser.h"
@@ -58,12 +59,14 @@
 #include "src/gui/settings/processespage.h"
 #include "src/gui/settings/recoverywizard.h"
 #include "src/gui/settings/remap.h"
+#include "src/gui/settings/savesettings.h"
 #include "src/gui/settings/screensaver.h"
 #include "src/gui/settings/settings.h"
 #include "src/gui/settings/systempage.h"
 #include "src/gui/settings/timeset.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/shell/corners.h"
+#include "src/gui/shell/folderpick.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/main_menu.h"
 #include "src/gui/shell/popover.h"
@@ -111,7 +114,6 @@ static bool completions_closing;
 void gui_service_completions(void) {
 	if (completions_closing)
 		return;
-	gearboypage_service_completion();
 	ebookcovers_service_completion();
 	peqautoeq_service_completion();
 	filespage_service_completion();
@@ -122,7 +124,6 @@ void gui_shutdown_completions(void) {
 	if (completions_closing)
 		return;
 	completions_closing = true;
-	gearboypage_shutdown_completions();
 	ebookcovers_shutdown_completions();
 	peqautoeq_shutdown_completions();
 	filespage_shutdown_completions();
@@ -579,15 +580,16 @@ static void modal_init(gui_config_t *cfg) {
 
 static void key_async_cb(void *user_data) {
 	gui_key_t key = (gui_key_t)(uintptr_t)user_data;
-	if (metronomepage_key(key)) {
-		return;
-	}
-
 	// The side keys act on the local transport, and there are states in which
 	// that transport is not what the device is doing. Pressing them then does
 	// not do nothing -- it starts a local track underneath whatever is actually
 	// going on, which is worse than nothing.
 	if (usbdac_is_active() || wifitransfer_running()) {
+		return;
+	}
+
+	// A plugin that has the whole screen has the buttons as well.
+	if (screenpage_key(key)) {
 		return;
 	}
 
@@ -773,6 +775,7 @@ bool gui_init(gui_config_t *cfg, bool split) {
 	btaudio_screen = lv_obj_create(NULL);
 	btreceiverpage_screen = lv_obj_create(NULL);
 	airpodspage_screen = lv_obj_create(NULL);
+	gamepadpage_screen = lv_obj_create(NULL);
 	wifitransfer_screen = lv_obj_create(NULL);
 	airplay_screen = lv_obj_create(NULL);
 	dlna_screen = lv_obj_create(NULL);
@@ -781,9 +784,6 @@ bool gui_init(gui_config_t *cfg, bool split) {
 	textview_screen = lv_obj_create(NULL);
 	imageview_screen = lv_obj_create(NULL);
 	lyricsearch_screen = lv_obj_create(NULL);
-	metronomepage_screen = lv_obj_create(NULL);
-	gearboypage_screen = lv_obj_create(NULL);
-	gearboyplay_screen = lv_obj_create(NULL);
 	flappybird_screen = lv_obj_create(NULL);
 
 	// Persistent topbar that stays above every screen.
@@ -808,6 +808,7 @@ bool gui_init(gui_config_t *cfg, bool split) {
 	// the screensaver, which is why they live on the system layer.
 	corners_init(cfg);
 
+	plugintile_init(); // before the tiles: some of them are plugins
 	main_menu_init(cfg);
 
 	// The first frame is the home screen and the status bar, and that is all
@@ -857,6 +858,7 @@ static void build_rest(gui_config_t *cfg, bool final) {
 	airpodspage_init(cfg);		 // before btaudio: its AirPods row points at this page
 	btaudio_init(cfg);			 // before btsettings: its gear points at this page
 	btreceiverpage_init(cfg);	 // likewise, for the button beside the gear
+	gamepadpage_init(cfg);		 // likewise
 	btsettings_init(cfg);
 	wireless_init(cfg);
 
@@ -866,9 +868,6 @@ static void build_rest(gui_config_t *cfg, bool final) {
 	radiopage_init(cfg);
 	dacpage_init(cfg);
 	// After dacpage: the More section points at its pages.
-	gearboyplay_init(cfg);	   // before the list: one of its rows leads here
-	gearboysettings_init(cfg); // before the page: its gear opens this
-	gearboypage_init(cfg);
 	// before the shelf: a row in it opens the film page
 	flappybird_init(cfg);
 	// before the shelf: the books tile on the home screen's second page opens
@@ -878,7 +877,6 @@ static void build_rest(gui_config_t *cfg, bool final) {
 	ebookmarkspage_init(cfg);
 	ebooksettings_init(cfg); // likewise: the other corner button opens this
 	ebookpage_init(cfg);
-	metronomepage_init(cfg);
 	imageview_init(cfg);
 	lyricsearch_init(cfg);
 	recoverywizard_init(cfg);
@@ -897,11 +895,15 @@ static void build_rest(gui_config_t *cfg, bool final) {
 	remap_init(cfg);
 	ccsettings_init(cfg);
 	kblayoutpage_init(cfg); // the keyboard-language row on the same page
+	folderpick_init(cfg);	// before the pages that send the user to choose a folder
+	savesettings_init(cfg); // before settings_init: a row of it leads here
 	settings_init(cfg);
 	devoptions_init(cfg);
 	processespage_init(cfg); // the processes page the devoptions entry opens
 	// after devoptions: the system entry opens the page that can unlock it
 	fwupdate_init(cfg); // before the system page: one of its rows leads here
+	storepage_init(cfg);
+	pluginpage_init(cfg);
 	systempage_init(cfg);
 	appearance_init(cfg);
 	language_init(cfg);
@@ -951,7 +953,7 @@ static void build_rest(gui_config_t *cfg, bool final) {
 	// exits are their own buttons -- and the handler itself skips the main
 	// menu.
 	lv_obj_t *const back_swipe_screens[] = {
-		main_menu_screen, music_screen, browser_screen, settings_screen, devoptions_screen, processespage_screen, musicsettings_screen, powersettings_screen, appearance_screen, language_screen, medialist_screen, medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, audiobooksettings_screen, queue_screen, chapters_screen, details_screen, audiobookcontrols_screen, wireless_screen, wifisettings_screen, btsettings_screen, btaudio_screen, airpodspage_screen, airplay_screen, streaming_screen, radiopage_screen, radiolist_screen, radiosearch_screen, dlna_screen, sonixlink_screen, gearboypage_screen,
+		main_menu_screen, music_screen, browser_screen, settings_screen, devoptions_screen, processespage_screen, musicsettings_screen, powersettings_screen, appearance_screen, language_screen, medialist_screen, medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, audiobooksettings_screen, queue_screen, chapters_screen, details_screen, audiobookcontrols_screen, wireless_screen, wifisettings_screen, btsettings_screen, btaudio_screen, airpodspage_screen, gamepadpage_screen, airplay_screen, streaming_screen, radiopage_screen, radiolist_screen, radiosearch_screen, dlna_screen, sonixlink_screen, 
 	};
 	for (size_t i = 0; i < sizeof(back_swipe_screens) / sizeof(back_swipe_screens[0]); i++) {
 		switcher_attach_back_gesture(back_swipe_screens[i]);
@@ -1012,7 +1014,7 @@ static void build_rest(gui_config_t *cfg, bool final) {
 	// The pages that own the whole panel: no mini player over a game, the book
 	// being read, or a scan that exits through its own buttons.
 	lv_obj_t *const full_screens[] = {
-		gearboyplay_screen, flappybird_screen, ebookreader_screen, libraryscan_screen, audiobookscan_screen,
+		flappybird_screen, ebookreader_screen, libraryscan_screen, audiobookscan_screen,
 	};
 	for (size_t i = 0; i < sizeof(full_screens) / sizeof(full_screens[0]); i++) {
 		sx_mini_hide_on_screen(full_screens[i]);

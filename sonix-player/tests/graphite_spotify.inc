@@ -56,7 +56,11 @@ static void spotify_states(void) {
 		spotify_test_click("Трек 08"); return;
 	case 6:
 		device_state_get(&state);
-		if (!state.metadata.title[0] || !strstr(state.metadata.title, "Трек")) { assert(++wait < 20); step--; return; }
+		if (!state.metadata.title[0] || !strstr(state.metadata.title, "Трек") || !state.metadata.has_track_gain) { // the name comes first
+			assert(++wait < 20);
+			step--;
+			return;
+		}
 		assert(player_sheet_is_open());
 		assert(state.metadata.has_track_gain && fabs(state.metadata.track_gain_db + 3.5) < 0.001);
 		assert(fabs(replaygain_current_db() + 3.5) < 0.001);

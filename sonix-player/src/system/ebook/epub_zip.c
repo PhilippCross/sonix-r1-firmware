@@ -214,6 +214,19 @@ uint32_t epub_zip_size(const epub_zip_t *zip, int index) {
 	return zip->entries[index].uncomp_size;
 }
 
+// Where a member's data starts, -1 when there is no such member there.
+static long data_offset(const epub_zip_t *zip, const epub_zip_entry_t *e) {
+	// The local header repeats the name and the extra field, and its lengths
+	// are the ones that count: some writers put a different extra field here
+	// than in the directory, so the data does not start where the directory's
+	// lengths would say.
+	uint8_t local[LFH_MIN];
+	if (!read_at(zip->file, (long)e->local_offset, local, sizeof(local)) || read32(local) != LFH_SIGNATURE) {
+		return -1;
+	}
+	return (long)e->local_offset + (long)LFH_MIN + read16(local + 26) + read16(local + 28);
+}
+
 void *epub_zip_extract(const epub_zip_t *zip, int index, epub_arena_t *arena, uint32_t limit, uint32_t *size_out) {
 	if (size_out) {
 		*size_out = 0;
@@ -226,15 +239,10 @@ void *epub_zip_extract(const epub_zip_t *zip, int index, epub_arena_t *arena, ui
 		return NULL; // bigger than the caller is willing to hold
 	}
 
-	// The local header repeats the name and the extra field, and its lengths
-	// are the ones that count: some writers put a different extra field here
-	// than in the directory, so the data does not start where the directory's
-	// lengths would say.
-	uint8_t local[LFH_MIN];
-	if (!read_at(zip->file, (long)e->local_offset, local, sizeof(local)) || read32(local) != LFH_SIGNATURE) {
+	long data_at = data_offset(zip, e);
+	if (data_at < 0) {
 		return NULL;
 	}
-	long data_at = (long)e->local_offset + (long)LFH_MIN + read16(local + 26) + read16(local + 28);
 
 	// Room for a NUL after the data: every caller of this either parses text or
 	// hands the bytes to an image decoder, and the first is much easier when
@@ -279,4 +287,60 @@ void *epub_zip_extract(const epub_zip_t *zip, int index, epub_arena_t *arena, ui
 		*size_out = e->uncomp_size;
 	}
 	return out;
+}
+
+#define PIECE (32u * 1024u)
+_Static_assert(PIECE == TINFL_LZ_DICT_SIZE, "the output wraps where the window does");
+
+bool epub_zip_extract_to(const epub_zip_t *zip, int index, uint32_t limit, bool (*write)(void *user, const void *data, size_t size), void *user) {
+	if (index < 0 || (uint32_t)index >= zip->count || !zip->file) {
+		return false;
+	}
+	const epub_zip_entry_t *e = &zip->entries[index];
+	long at = data_offset(zip, e);
+	if (e->uncomp_size > limit || at < 0 || (e->method == 0 && e->comp_size != e->uncomp_size) || fseek(zip->file, at, SEEK_SET) != 0) {
+		return false;
+	}
+
+	uint8_t *in = malloc(PIECE), *window = malloc(PIECE);
+	tinfl_decompressor *inflate = malloc(sizeof(*inflate));
+	uint32_t left = e->comp_size, out = 0;
+	bool ok = in && window && inflate;
+	if (ok && e->method == 0) {
+		while (ok && left) {
+			size_t n = left < PIECE ? left : PIECE;
+			ok = fread(in, 1, n, zip->file) == n && write(user, in, n);
+			left -= (uint32_t)n;
+			out += (uint32_t)n;
+		}
+	} else if (ok) {
+		tinfl_init(inflate);
+		size_t have = 0, used = 0, filled = 0;
+		tinfl_status status = TINFL_STATUS_NEEDS_MORE_INPUT;
+		while (ok && status != TINFL_STATUS_DONE) {
+			if (used == have && left) {
+				have = left < PIECE ? left : PIECE;
+				used = 0;
+				ok = fread(in, 1, have, zip->file) == have;
+				left -= (uint32_t)have;
+				if (!ok) {
+					break;
+				}
+			}
+			size_t in_bytes = have - used, out_bytes = PIECE - filled;
+			status = tinfl_decompress(inflate, in + used, &in_bytes, window, window + filled, &out_bytes, left ? TINFL_FLAG_HAS_MORE_INPUT : 0);
+			used += in_bytes;
+			// Below zero it is damaged; asking for more with nothing left is the same.
+			ok = status >= TINFL_STATUS_DONE && (status != TINFL_STATUS_NEEDS_MORE_INPUT || left || used < have) && out_bytes <= e->uncomp_size - out;
+			if (ok && out_bytes) {
+				ok = write(user, window + filled, out_bytes);
+				out += (uint32_t)out_bytes;
+				filled = (filled + out_bytes) & (PIECE - 1u);
+			}
+		}
+	}
+	free(in);
+	free(window);
+	free(inflate);
+	return ok && out == e->uncomp_size;
 }

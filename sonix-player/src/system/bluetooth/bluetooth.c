@@ -1058,6 +1058,40 @@ static bool ensure_transport(void) {
 	return false;
 }
 
+// Two switches of the kernel's that gamepads need. In both cases it is a part of the
+// kernel that some pads cannot do with, and 1 is without it.
+//
+// hid.ignore_special_drivers: the kernel has a list of devices it leaves to drivers of
+// their own -- DualShock and others -- and this one was built without those drivers, so
+// such a pad would connect and never have an input node. With 1 the generic driver
+// takes them.
+//
+// bluetooth.disable_ertm: an Xbox pad on a BR/EDR link gives up when it is offered
+// L2CAP's enhanced retransmission. bluetoothd wants that mode for one thing, the
+// browsing channel of AVRCP, and when it starts without it, it gives up AVRCP
+// altogether. So this one is on only while there is such a pad among the devices, and
+// is off again before bluetoothd is started.
+#define KERNEL_ANY_HID "/sys/module/hid/parameters/ignore_special_drivers"
+#define KERNEL_NO_ERTM "/sys/module/bluetooth/parameters/disable_ertm"
+
+static void kernel_put(const char *path, bool on) {
+#ifndef HOST_BUILD
+	char now = 0;
+	int fd = open(path, O_RDWR | O_CLOEXEC);
+	if (fd < 0) {
+		return;
+	}
+	if (read(fd, &now, 1) == 1 && (now == '1' || now == 'Y') != on && lseek(fd, 0, SEEK_SET) == 0) {
+		bool done = write(fd, on ? "1" : "0", 1) == 1;
+		fprintf(stderr, "bluetooth: %s is %s%s\n", path, on ? "on" : "off", done ? "" : ": refused");
+	}
+	close(fd);
+#else
+	(void)path;
+	(void)on;
+#endif
+}
+
 static bool ensure_bluetoothd(void) {
 	// The firmware's agent has to go before this player's can be the default
 	// one: bluez keeps exactly one, and whichever registered first answers every
@@ -1068,6 +1102,8 @@ static bool ensure_bluetoothd(void) {
 	}
 
 	if (!process_running("bluetoothd")) {
+		kernel_put(KERNEL_ANY_HID, true);
+		kernel_put(KERNEL_NO_ERTM, false);
 		// -E is the experimental interface and -C the SDP compatibility one. Both
 		// are what the firmware starts it with.
 		//
@@ -2117,7 +2153,7 @@ static bool anonymous_is_audio(const btstack_device_t *dev) { return dev->audio_
 // And a device that advertised nothing at all is not a remote control either: it
 // is a speaker whose services have not been read yet, and it must keep every
 // chance of recovery this file has for them.
-static bool is_input_only(const btstack_device_t *dev) { return dev->hid && !dev->audio_sink && !dev->audio_source; }
+static bool is_input_only(const btstack_device_t *dev) { return (dev->hid || dev->gamepad) && !dev->audio_sink && !dev->audio_source; }
 
 // Re-reads everything bluez knows and splits it into the two lists the
 // interface shows.
@@ -2129,7 +2165,7 @@ static void refresh_devices(void) {
 	bt_device_t found[BT_MAX_DEVICES];
 	bt_device_t anonymous[BT_MAX_DEVICES];
 	int paired_count = 0, found_count = 0, anonymous_count = 0, hidden = 0;
-	bool any_connected = false;
+	bool any_connected = false, classic_pad = false;
 
 	for (int i = 0; i < count; i++) {
 		bt_device_t row;
@@ -2140,6 +2176,8 @@ static void refresh_devices(void) {
 		row.connected = devices[i].connected;
 		row.trusted = devices[i].trusted;
 		row.input_only = is_input_only(&devices[i]);
+		row.gamepad = row.input_only && devices[i].gamepad;
+		classic_pad = classic_pad || (row.gamepad && devices[i].cod);
 		row.rssi = devices[i].rssi;
 
 		// bluez hands back the address as the alias when it has nothing better,
@@ -2175,6 +2213,8 @@ static void refresh_devices(void) {
 			hidden++;
 		}
 	}
+
+	kernel_put(KERNEL_NO_ERTM, classic_pad);
 
 	// After the named ones, never among them: a list that opens with hex reads
 	// as a list of junk, and the device being looked for is usually named.
@@ -2710,8 +2750,11 @@ static bool pair_and_connect(const char *mac) {
 	// reconnect that works, and it is all that is missing: the link goes up a
 	// second time with a key to build it with, and the profiles -- HID among
 	// them -- are gone through from the top.
+	//
+	// Not for a gamepad on a BR/EDR link: it has no such trouble, and it switches
+	// itself off the moment its link is ended.
 	btstack_device_t bonded;
-	if (btstack_find_device(mac, &bonded) && is_input_only(&bonded) && link_is_up(mac)) {
+	if (btstack_find_device(mac, &bonded) && is_input_only(&bonded) && !(bonded.gamepad && bonded.cod) && link_is_up(mac)) {
 		fprintf(stderr, "bluetooth: %s was bonded on a link that predates the bond; rebuilding it\n", mac);
 		btstack_disconnect(mac);
 		for (int waited = 0; waited < LINK_REBUILD_MS; waited += 200) {
@@ -2774,8 +2817,8 @@ static bool reconnect_should_stop(const char *mac) {
 	bool someone_else = false;
 	for (int i = 0; i < g_paired_count && !someone_else; i++) {
 		// A phone driving the player through SonixLink is not in the way of
-		// the headphones coming back.
-		if (g_paired[i].connected && strcasecmp(g_paired[i].mac, mac) != 0 && !sonixlink_bt_is_peer(g_paired[i].mac)) {
+		// the headphones coming back. Nor is a gamepad or a remote control.
+		if (g_paired[i].connected && !g_paired[i].input_only && strcasecmp(g_paired[i].mac, mac) != 0 && !sonixlink_bt_is_peer(g_paired[i].mac)) {
 			copy_field(other, sizeof(other), g_paired[i].mac, sizeof(g_paired[i].mac));
 			someone_else = true;
 		}
@@ -3128,7 +3171,7 @@ static bool connected_mac(char *out, size_t size) {
 	bool found = false;
 	pthread_mutex_lock(&lock);
 	for (int i = 0; i < g_paired_count; i++) {
-		if (g_paired[i].connected && !sonixlink_bt_is_peer(g_paired[i].mac)) {
+		if (g_paired[i].connected && !g_paired[i].input_only && !sonixlink_bt_is_peer(g_paired[i].mac)) {
 			copy_field(out, size, g_paired[i].mac, sizeof(g_paired[i].mac));
 			found = true;
 			break;
@@ -4262,7 +4305,7 @@ static void invite_sources(void) {
 	int count = btstack_devices(devices, BT_MAX_DEVICES);
 	bool waited = false;
 	for (int i = 0; i < count; i++) {
-		if (!devices[i].connected || devices[i].audio_sink) {
+		if (!devices[i].connected || devices[i].audio_sink || is_input_only(&devices[i])) {
 			continue;
 		}
 		if (!waited) {
@@ -4916,18 +4959,19 @@ bool bluetooth_rename(const char *mac, const char *name) {
 	return true;
 }
 
-// The connected audio device. A phone that is only the SonixLink remote is
-// connected too, and is not it.
+// The connected audio device, or what is connected to be pressed when there is no
+// audio one. A phone that is only the SonixLink remote is connected too, and is not it.
 bool bluetooth_connected_device(bt_device_t *out) {
 	bool found = false;
 	pthread_mutex_lock(&lock);
-	for (int i = 0; i < g_paired_count; i++) {
-		if (g_paired[i].connected && !sonixlink_bt_is_peer(g_paired[i].mac)) {
-			if (out) {
-				*out = g_paired[i];
+	for (int input = 0; input < 2 && !found; input++) {
+		for (int i = 0; i < g_paired_count && !found; i++) {
+			if (g_paired[i].connected && g_paired[i].input_only == (input == 1) && !sonixlink_bt_is_peer(g_paired[i].mac)) {
+				if (out) {
+					*out = g_paired[i];
+				}
+				found = true;
 			}
-			found = true;
-			break;
 		}
 	}
 	pthread_mutex_unlock(&lock);

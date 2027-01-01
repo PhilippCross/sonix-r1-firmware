@@ -1,0 +1,23 @@
+// What the Game Boy says beside console/texts.h, in every language the player has.
+// The columns are SONIX_LANGUAGES. clang-format off
+#pragma once
+
+#include "../sdk/sonix.h"
+
+enum { T_EMPTY_GB, T_EMPTY_GBC, T_PALETTE_1, T_PALETTE_2, T_PALETTE_3, T_PALETTE_4, T_PALETTE_5, T_CORRECTION, T_BOOT, T_BOOT_NOTE, T_PALETTE_NOTE };
+
+static const char *const TEXTS[][SONIX_LANGUAGES_COUNT] = {
+	{"No games. Put your ROMs in Games/GB on the card.", "Нет игр. Положите ROM-ы в Games/GB на карте.", "Keine Spiele. Lege die ROMs auf der Karte in Games/GB.", "Ningún juego. Pon las ROM en Games/GB en la tarjeta.", "Aucun jeu. Placez les ROM dans Games/GB sur la carte.", "Nessun gioco. Metti le ROM in Games/GB sulla scheda.", "Geen games. Zet je ROM's in Games/GB op de kaart.", "Brak gier. Umieść swoje ROM-y w folderze Games/GB na karcie.", "Nenhum jogo. Coloque suas ROMs na pasta /Games/GB no cartão sd.", "Žádné hry. Dejte své ROM do Games/GB na kartě.", "没有游戏。请将 ROM 放入存储卡的 Games/GB 文件夹。", "ゲームがありません。SDカードの「Games/GB」にROMを入れてください。"},
+	{"No games. Put your ROMs in Games/GBC on the card.", "Нет игр. Положите ROM-ы в Games/GBC на карте.", "Keine Spiele. Lege die ROMs auf der Karte in Games/GBC.", "Ningún juego. Pon las ROM en Games/GBC en la tarjeta.", "Aucun jeu. Placez les ROM dans Games/GBC sur la carte.", "Nessun gioco. Metti le ROM in Games/GBC sulla scheda.", "Geen games. Zet je ROM's in Games/GBC op de kaart.", "Brak gier. Umieść swoje ROM-y w folderze Games/GBC na karcie.", "Nenhum jogo. Coloque suas ROMs na pasta /Games/GBC no cartão sd.", "Žádné hry. Dejte své ROM do Games/GBC na kartě.", "没有游戏。请将 ROM 放入存储卡的 Games/GBC 文件夹。", "ゲームがありません。SDカードの「Games/GBC」にROMを入れてください。"},
+	{"Original", "Оригинальная", "Original", "Original", "Originale", "Originale", "Origineel", "Oryginalna", "Original", "Původní", "原版", "オリジナル"},
+	{"Sharp", "Резкая", "Scharf", "Nítida", "Nette", "Nitida", "Scherp", "Ostra", "Nítido", "Ostrá", "锐利", "シャープ"},
+	{"Black and white", "Чёрно-белая", "Schwarzweiß", "Blanco y negro", "Noir et blanc", "Bianco e nero", "Zwart-wit", "Czarno-biała", "Preto e branco", "Černobílá", "黑白", "白黒"},
+	{"Autumn", "Осенняя", "Herbst", "Otoño", "Automne", "Autunno", "Herfst", "Jesień", "Outono", "Podzimní", "秋色", "紅葉"},
+	{"Soft", "Мягкая", "Weich", "Suave", "Douce", "Morbida", "Zacht", "Miękka", "Suave", "Měkká", "柔和", "ソフト"},
+	{"GBC colour correction", "Цветокоррекция GBC", "GBC-Farbkorrektur", "Corrección de color GBC", "Correction des couleurs GBC", "Correzione colori GBC", "GBC-kleurcorrectie", "Korekcja kolorów GBC", "Correção de cor do GBC", "Korekce barev GBC", "GBC 色彩校正", "GBCの色補正"},
+	{"Show boot ROM at startup", "Показ. boot при запуске", "Boot-ROM beim Start zeigen", "Mostrar la boot ROM al inicio", "Afficher la boot ROM au démarrage", "Mostra boot rom all'avvio", "Boot-ROM tonen bij opstarten", "Pokaż boot ROM przy uruchamianiu", "Mostrar ROM de boot ao iniciar", "Zobrazit boot ROM při spuštění", "启动时显示 boot ROM", "起動時にブートROMを表示"},
+	{"Works if Games/Bios/ contains dmg_boot.bin and cgb_boot.bin.", "Работает, если в Games/Bios/ есть dmg_boot.bin и cgb_boot.bin.", "Funktioniert, wenn Games/Bios/ dmg_boot.bin und cgb_boot.bin enthält.", "Funciona si Games/Bios/ contiene dmg_boot.bin y cgb_boot.bin.", "Fonctionne si Games/Bios/ contient dmg_boot.bin et cgb_boot.bin.", "Funziona se in Games/Bios/ ci sono dmg_boot.bin e cgb_boot.bin.", "Werkt als Games/Bios/ dmg_boot.bin en cgb_boot.bin bevat.", "Działa, jeśli folder Games/Bios/ zawiera dmg_boot.bin oraz cgb_boot.bin.", "Funciona se Games/Bios/ contiver dmg_boot.bin e cgb_boot.bin.", "Funguje, pokud Games/Bios/ obsahuje dmg_boot.bin a cgb_boot.bin.", "需要 Games/Bios/ 中有 dmg_boot.bin 和 cgb_boot.bin。", "『Games/Bios/』に『dmg_boot.bin』と『cgb_boot.bin』がある場合に使えます。"},
+	{"For games of the first Game Boy; Color games have colours of their own.", "Для игр первого Game Boy: у игр Color цвета свои.", "Für Spiele des ersten Game Boy; Color-Spiele haben eigene Farben.", "Para juegos de la primera Game Boy; los de Color tienen sus propios colores.", "Pour les jeux de la première Game Boy ; ceux de la Color ont leurs propres couleurs.", "Per i giochi del primo Game Boy; quelli Color hanno i propri colori.", "Voor spellen van de eerste Game Boy; Color-spellen hebben eigen kleuren.", "Dla gier z pierwszego Game Boya; gry Color mają własne kolory.", "Para jogos do primeiro Game Boy; os de Color têm cores próprias.", "Pro hry prvního Game Boye; hry pro Color mají vlastní barvy.", "适用于初代 Game Boy 游戏；Color 游戏有自己的颜色。", "初代ゲームボーイ用です。カラー用ソフトは独自の色を使います。"},
+};
+
+#define TR(text) TEXTS[text][sonix_language_index()]

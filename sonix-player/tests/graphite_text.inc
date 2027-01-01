@@ -4,7 +4,6 @@
 // SONIX_UI_TEST_TEXT=1 is the check, =all takes pictures; the size of the text and
 // the language are the runner's SONIX_UI_TEST_TEXT_SIZE and SONIX_UI_TEST_LANGUAGE.
 #include "src/gui/audio/dacpage.h"
-#include "src/gui/audio/metronomepage.h"
 #include "src/gui/audio/peqautoeq.h"
 #include "src/gui/audio/peqpage.h"
 #include "src/gui/audio/peqsettings.h"
@@ -124,9 +123,6 @@ static void text_lyrics(void) {
 	X(transfer, switch_screen_no_history(wifitransfer_screen)) \
 	X(bt_receiver, switch_screen_no_history(btreceiverpage_screen)) \
 	X(usb_dac, switch_screen_no_history(dacpage_screen)) \
-	X(metronome, switch_screen_no_history(metronomepage_screen)) \
-	X(gearboy, switch_screen_no_history(gearboypage_screen)) \
-	X(gearboy_settings, switch_screen_no_history(gearboysettings_screen)) \
 	X(peq_presets, switch_screen_no_history(peqsettings_screen())) \
 	X(peq, switch_screen_no_history(peqpage_screen())) \
 	X(autoeq, peqautoeq_open()) \

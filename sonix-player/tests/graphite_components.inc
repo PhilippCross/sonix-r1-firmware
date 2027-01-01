@@ -181,7 +181,7 @@ static void refinement_states(void) {
 			for (int tint = 0; tint < 2; tint++) {
 				theme_set_dark(dark);
 				theme_set_dynamic_tint(tint);
-				for (int preset = THEME_ACCENT_GRAPHITE; preset <= THEME_ACCENT_GRAY; preset++) {
+				for (int preset = THEME_ACCENT_GRAPHITE; preset < THEME_ACCENT_COUNT; preset++) {
 					theme_set_accent(preset);
 					sx_palette_t before = *sx_pal();
 					sx_palette_push_hue(45, 0.09f);

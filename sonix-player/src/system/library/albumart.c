@@ -976,6 +976,21 @@ static bool image_named_after(const char *name, const char *stem) {
 #define COVER_RANK_GENERIC 2
 #define COVER_RANK_NONE 1000
 
+// Whether the image is named after some other file in the folder: "Artist - Song.jpg"
+// beside "Artist - Song.mp3" says nothing about the songs around it.
+static bool names_a_track(const char *dirpath, const char *image) {
+	char stem[256];
+	const char *dot = strrchr(image, '.');
+	snprintf(stem, sizeof(stem), "%.*s", dot ? (int)(dot - image) : (int)strlen(image), image);
+	DIR *dir = opendir(dirpath);
+	bool found = false;
+	for (struct dirent *de; dir && !found && (de = readdir(dir));)
+		found = de->d_name[0] != '.' && !is_image_name(de->d_name) && strrchr(de->d_name, '.') && image_named_after(de->d_name, stem);
+	if (dir)
+		closedir(dir);
+	return found;
+}
+
 static bool find_cover_file(const char *dirpath, const char *audio_stem, char *out_path, size_t out_size) {
 	// Service caches mix unrelated albums: only the track's own image fits.
 	const char *caches[] = {"/.local/yandex-cache", "/.local/zvuk-cache", "/.local/tidal-cache",
@@ -1035,8 +1050,8 @@ static bool find_cover_file(const char *dirpath, const char *audio_stem, char *o
 	closedir(dir);
 
 	// Nothing matched by name, but if the folder holds exactly one image it's
-	// almost certainly the cover.
-	if (!track_only && best[0] == '\0' && image_count == 1) {
+	// almost certainly the cover -- unless it is that of one of the other tracks.
+	if (!track_only && best[0] == '\0' && image_count == 1 && !names_a_track(dirpath, only_image)) {
 		snprintf(best, sizeof(best), "%s", only_image);
 	}
 

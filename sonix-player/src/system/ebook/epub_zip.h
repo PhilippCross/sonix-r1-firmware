@@ -68,4 +68,10 @@ uint32_t epub_zip_size(const epub_zip_t *zip, int index);
 // hundred-megabyte chapter is refused rather than fatal.
 void *epub_zip_extract(const epub_zip_t *zip, int index, epub_arena_t *arena, uint32_t limit, uint32_t *size_out);
 
+// The member handed to `write` a piece at a time, never the whole of it in memory:
+// 64 KB while it goes, whatever the size. The caller checks what came out, the
+// checksum of the ZIP is not looked at. False when `write` said so, when the member is
+// larger than `limit`, or when it is not what the directory says.
+bool epub_zip_extract_to(const epub_zip_t *zip, int index, uint32_t limit, bool (*write)(void *user, const void *data, size_t size), void *user);
+
 #endif /* EPUB_ZIP_H */

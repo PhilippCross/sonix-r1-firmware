@@ -1,0 +1,18 @@
+{
+	"id": "metronome",
+	"version": "1.0.0",
+	"kind": "pages",
+	"entry": "metronome",
+	"screen": "metronome",
+	"author": "Sonix rekkod-mod",
+	"needs": "1.6.0",
+	"name": {"en": "Metronome", "ru": "Метроном", "de": "Metronom", "es": "Metrónomo", "fr": "Métronome", "it": "Metronomo", "nl": "Metronoom", "pl": "Metronom", "pt": "Metrônomo", "cs": "Metronom", "zh": "节拍器", "ja": "メトロノーム"},
+	"about": {
+		"en": "30–250 beats a minute", "ru": "Темп 30–250 уд/мин", "de": "30–250 Schläge/Minute", "es": "30–250 pulsos/minuto", "fr": "30–250 battements/min", "it": "30–250 battiti al minuto",
+		"nl": "30–250 slagen/minuut", "pl": "30–250 uderzeń/min", "pt": "30–250 batidas/minuto", "cs": "30–250 úderů/min", "zh": "每分钟 30–250 拍", "ja": "毎分30～250拍"
+	},
+	"text": {
+		"en": "Set the tempo with the slider, with the buttons on either side of the number, or by tapping the button in time with the music: the music goes on playing until the metronome starts. The first beat of a bar is higher and louder.\n\nThe side buttons work as well: start and stop, one beat faster, one beat slower. With the screen off the metronome goes on.",
+		"ru": "Темп задают ползунком, кнопками по бокам от числа или отстукивают кнопкой под музыку: музыка играет, пока метроном не запущен. Первая доля такта звучит выше и громче.\n\nБоковые кнопки тоже работают: пуск и остановка, на удар быстрее, на удар медленнее. С погашенным экраном метроном продолжает стучать."
+	}
+}

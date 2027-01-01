@@ -1,5 +1,6 @@
 #include "streaming.h"
 #include "src/gui/shell/playbackplace.h"
+#include "src/system/plugins/plugins.h"
 #include "src/system/streaming/provider.h"
 
 #include <stdint.h>
@@ -100,7 +101,11 @@ static void place_description(service_t service, const char *source, char *text,
 }
 static void radio_description(char *text, size_t size) { snprintf(text, size, tr("tile_radio_n"), radio_fav_count()); }
 static void podcasts_description(char *text, size_t size) { snprintf(text, size, tr("tile_podcasts_n"), podcastsubs_count()); }
-static void spotify_description(char *text, size_t size) { snprintf(text, size, "%s", tr(spotify_logged_in() ? "connected" : "state_not_connected")); }
+static void spotify_description(char *text, size_t size) {
+	plugin_t engine;
+	bool away = plugins_at(plugins_slot("spotify"), &engine) && !engine.here;
+	snprintf(text, size, "%s", tr(away ? "home_card_unavailable" : spotify_logged_in() ? "connected" : "state_not_connected"));
+}
 
 #define PLACE_SHORTCUT(name, service)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  \
 	static void name##_place(void) { open_service_place(service); }                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    \
@@ -172,8 +177,9 @@ static bool service_usable(service_t s) {
 	case SVC_YANDEX:
 		return yandex_configured();
 	case SVC_SPOTIFY: {
+		// Built into the firmware, or put on the card as a plugin.
 		const char *engine = getenv("SONIX_SPOTIFY_ENGINE");
-		return access(engine && engine[0] ? engine : "/usr/bin/sonix_spotify", X_OK) == 0;
+		return plugins_known("spotify") || access(engine && engine[0] ? engine : "/usr/bin/sonix_spotify", X_OK) == 0;
 	}
 	default:
 		return true;
@@ -391,11 +397,25 @@ static lv_obj_t *add_list;
 // What each service is, in a few words, under its name. The keys sit in an
 // array so the string extractor finds them (see radiopage.c).
 static const char *const ABOUT[SVC_COUNT] = {
-	[SVC_TIDAL] = "streaming_about_tidal", [SVC_QOBUZ] = "streaming_about_qobuz", [SVC_RADIO] = "streaming_about_radio", [SVC_PODCASTS] = "streaming_about_podcasts", [SVC_SUBSONIC] = "streaming_about_subsonic", [SVC_YANDEX] = "streaming_about_yandex",
+	[SVC_TIDAL] = "streaming_about_tidal", [SVC_QOBUZ] = "streaming_about_qobuz", [SVC_RADIO] = "streaming_about_radio", [SVC_PODCASTS] = "streaming_about_podcasts", [SVC_SUBSONIC] = "streaming_about_subsonic", [SVC_YANDEX] = "streaming_about_yandex", [SVC_SPOTIFY] = "streaming_about_spotify",
 #ifdef SONIX_ZVUK
 	[SVC_ZVUK] = "streaming_about_zvuk",
 #endif
 };
+
+void streaming_plugins_changed(void) {
+	if (tile_grid)
+		tiles_rebuild();
+}
+
+void streaming_service_add(const char *id) {
+	for (int s = 0; s < SVC_COUNT; s++)
+		if (!strcmp(SERVICES[s].id, id) && !is_added((service_t)s)) {
+			added[added_n++] = (service_t)s;
+			tiles_save();
+			tiles_rebuild();
+		}
+}
 
 static void add_row_cb(lv_event_t *e) {
 	if (switcher_back_drag_active()) {

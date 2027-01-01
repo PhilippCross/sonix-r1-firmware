@@ -14,6 +14,7 @@
 #include "src/gui/shell/main_menu.h"
 #include "src/gui/shell/quickpanel.h"
 #include "src/gui/shell/sx_glyph.h"
+#include "src/gui/shell/sx_frame.h"
 #include "src/gui/shell/sx_palette.h"
 #include "src/gui/shell/sx_tokens.h"
 #include "src/gui/shell/theme.h"
@@ -35,12 +36,14 @@
 #include "src/system/remote/airplay.h"
 #include "src/system/remote/sonixlink.h"
 #include "src/system/streaming/podcastcache.h"
+#include "src/system/streaming/saveprogress.h"
 
 // The battery bitmaps are rendered from 24x24 SVGs at this size. The shell is
 // drawn by the icon; the charge level is a plain rectangle behind it, showing
 // through the icon's transparent middle.
 #define BATTERY_ICON_SIZE 24
 #define STATUS_ICON_SIZE 20
+#define SAVING_RING_WIDTH 3
 
 // The glyphs come at the size they are shown in: the bar is in nearly every frame.
 #define STATUS_GLYPH(glyph) sx_glyph_sized(glyph, STATUS_ICON_SIZE)
@@ -108,6 +111,7 @@ static lv_obj_t *hp_icon;		  // headphones or USB audio output
 static lv_obj_t *airplay_icon;	  // incoming AirPlay, not local play/pause
 static lv_obj_t *library_icon;	  // Detect changes at work, or just done
 static lv_timer_t *library_timer; // takes the check glyph away
+static lv_obj_t *saving_ring;	  // how far the saving from the services has got
 static lv_obj_t *sonixlink_icon;  // shown while a phone is driving the player
 static void refresh_airplay_icon(void);
 
@@ -224,6 +228,7 @@ static void refresh_status_ink(void) {
 		tint_shown = ink;
 		lv_style_set_text_color(&tint_text_style, ink);
 		lv_style_set_image_recolor(&tint_icon_style, ink);
+		lv_style_set_arc_color(&tint_icon_style, ink);
 		// The ten that wear them, and not lv_obj_report_style_change(): it looks for
 		// them through every object of every page, eight thousand, and this runs as
 		// the player opens and closes and at every change of page.
@@ -231,6 +236,8 @@ static void refresh_status_ink(void) {
 			lv_obj_refresh_style(tinted_labels[i], LV_PART_MAIN, LV_STYLE_TEXT_COLOR);
 		for (int i = 0; i < TINTED_ICONS; i++)
 			lv_obj_refresh_style(tinted_icons[i], LV_PART_MAIN, LV_STYLE_IMAGE_RECOLOR);
+		lv_obj_refresh_style(saving_ring, LV_PART_ANY, LV_STYLE_ARC_COLOR);
+		lv_obj_refresh_style(lv_obj_get_child(saving_ring, 0), LV_PART_MAIN, LV_STYLE_IMAGE_RECOLOR);
 	}
 	lv_obj_set_style_image_recolor(bat_shell, shell_color(last_battery_percent >= 0), 0);
 	lv_obj_set_style_image_recolor(bat_bolt, ink, 0);
@@ -544,6 +551,37 @@ void topbar_set_library_check(topbar_library_t state) {
 	}
 }
 
+// How long the ring stands closed once all of it is saved.
+#define SAVED_RING_MS 2500
+
+// A ring that fills as tracks from the services come down to the card, over all that was
+// asked for, wherever in the player it was asked. Four times a second, off jack_timer;
+// nothing is drawn until the number moves.
+static void refresh_saving_ring(void) {
+	static int shown = SAVEPROGRESS_NONE;
+	static uint32_t closed_at;
+	int percent = saveprogress_percent();
+	if (percent == SAVEPROGRESS_DONE) {
+		// What ended before the bar ever showed it is no news now.
+		if (shown == SAVEPROGRESS_NONE) {
+			return;
+		}
+		if (shown != SAVEPROGRESS_DONE) {
+			closed_at = lv_tick_get();
+		} else if (lv_tick_elaps(closed_at) >= SAVED_RING_MS) {
+			percent = SAVEPROGRESS_NONE;
+		}
+	}
+	if (percent == shown) {
+		return;
+	}
+	shown = percent;
+	if (percent != SAVEPROGRESS_NONE) {
+		lv_arc_set_value(saving_ring, percent);
+	}
+	bar_set_hidden(saving_ring, percent == SAVEPROGRESS_NONE);
+}
+
 static void radio_timer_cb(lv_timer_t *timer) {
 	(void)timer;
 	topbar_refresh_radios();
@@ -571,6 +609,7 @@ static void jack_timer_cb(lv_timer_t *timer) {
 	(void)timer;
 
 	refresh_headphone_icon();
+	refresh_saving_ring();
 
 	// The charger, on the same beat and for the same reason as the jacks: it is
 	// something the user just did with their hands, and up to five seconds of a
@@ -840,6 +879,7 @@ void topbar_init(gui_config_t *cfg) {
 	lv_obj_add_style(top_bar, &theme_style_panel, 0);
 	lv_obj_set_style_border_width(top_bar, 0, 0);
 	lv_obj_set_style_radius(top_bar, 0, 0);
+	sx_frame_solid_bar(top_bar);
 	lv_obj_set_scrollable(top_bar, false);
 	lv_obj_set_clickable(top_bar, true);
 	lv_obj_add_event_cb(top_bar, topbar_drag_cb, LV_EVENT_PRESSED, NULL);
@@ -899,6 +939,22 @@ void topbar_init(gui_config_t *cfg) {
 	lv_image_set_src(library_icon, STATUS_GLYPH(&icon_library_checking));
 	lv_obj_add_style(library_icon, &theme_style_icon, 0);
 	lv_obj_set_hidden(library_icon, true);
+
+	// How far saving to the card has got (refresh_saving_ring): a faint circle, the part
+	// that is done drawn over it from the top, and an arrow down in the middle.
+	saving_ring = lv_arc_create(container_left);
+	lv_obj_remove_style_all(saving_ring);
+	lv_obj_set_size(saving_ring, STATUS_ICON_SIZE, STATUS_ICON_SIZE);
+	lv_arc_set_rotation(saving_ring, 270);
+	lv_arc_set_bg_angles(saving_ring, 0, 360);
+	lv_arc_set_range(saving_ring, 0, 100);
+	lv_obj_set_style_arc_width(saving_ring, SAVING_RING_WIDTH, LV_PART_MAIN);
+	lv_obj_set_style_arc_opa(saving_ring, LV_OPA_30, LV_PART_MAIN);
+	lv_obj_set_style_arc_width(saving_ring, SAVING_RING_WIDTH, LV_PART_INDICATOR);
+	lv_obj_t *saving_arrow = lv_image_create(saving_ring);
+	lv_image_set_src(saving_arrow, &icon_saving_arrow);
+	lv_obj_center(saving_arrow);
+	lv_obj_set_hidden(saving_ring, true);
 
 	// And right of that, the SonixLink logo while a phone is on the other end.
 	// The phone is driving this player, so this identifies remote control.
@@ -999,6 +1055,10 @@ void topbar_init(gui_config_t *cfg) {
 	lv_style_set_text_color(&tint_text_style, tint_shown);
 	lv_style_set_image_recolor(&tint_icon_style, tint_shown);
 	lv_style_set_image_recolor_opa(&tint_icon_style, LV_OPA_COVER);
+	lv_style_set_arc_color(&tint_icon_style, tint_shown);
+	lv_obj_add_style(saving_ring, &tint_icon_style, LV_PART_MAIN);
+	lv_obj_add_style(saving_ring, &tint_icon_style, LV_PART_INDICATOR);
+	lv_obj_add_style(saving_arrow, &tint_icon_style, 0);
 	memcpy(tinted_icons, (lv_obj_t *[TINTED_ICONS]){vol_icon, hp_icon, airplay_icon, library_icon, sonixlink_icon, bt_icon, wifi_icon}, sizeof(tinted_icons));
 	memcpy(tinted_labels, (lv_obj_t *[TINTED_LABELS]){vol_label, bat_label, clock_label}, sizeof(tinted_labels));
 	for (int i = 0; i < TINTED_ICONS; i++) {

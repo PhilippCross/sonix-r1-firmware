@@ -474,6 +474,7 @@ typedef enum {
 	SCAN_FULL,
 	SCAN_UPDATE,
 	SCAN_REORGANIZE,
+	SCAN_FILES, // the ones library_files_changed() named, and no walk
 } scan_mode_t;
 static volatile scan_mode_t scan_mode;
 
@@ -8116,6 +8117,94 @@ static bool reorganize_run(void) {
 	return done;
 }
 
+// Files somebody changed on purpose -- their tags, the picture beside them -- by name.
+// Under rules_lock, for whichever run ends next.
+static namelist_t touched;
+
+static bool touched_take(namelist_t *out) {
+	pthread_mutex_lock(&rules_lock);
+	bool any = touched.count > 0;
+	if (any) {
+		*out = touched;
+		namelist_init(&touched);
+	}
+	pthread_mutex_unlock(&rules_lock);
+	return any;
+}
+
+// Reads those of them again that the index has and that are not what it read, and has
+// the albums they are in looked at for another picture.
+static void files_run(const namelist_t *files) {
+	namelist_t reread;
+	namelist_init(&reread);
+	for (int i = 0; i < files->count; i++) {
+		struct stat st;
+		const char *file = files->names[i];
+		if (stat(file, &st) != 0 || file_tracks(file) == 0) {
+			continue;
+		}
+		pthread_mutex_lock(&db_lock);
+		sqlite3_stmt *stmt = NULL;
+		bool same = false;
+		if (db && sqlite3_prepare_v2(db, "SELECT mtime FROM MEDIA_TABLE WHERE path = ?1", -1, &stmt, NULL) == SQLITE_OK) {
+			sqlite3_bind_text(stmt, 1, file, -1, SQLITE_TRANSIENT);
+			same = sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int64(stmt, 0) == (sqlite3_int64)st.st_mtime;
+			sqlite3_finalize(stmt);
+		}
+		pthread_mutex_unlock(&db_lock);
+		if (!same && !cue_is_sheet(file)) {
+			namelist_add(&reread, file);
+		}
+	}
+	if (reread.count > 0) {
+		pthread_mutex_lock(&db_lock);
+		bool ready = prepare_statements() && exec("BEGIN");
+		int base = count_rows("SELECT MAX(id) FROM MEDIA_TABLE");
+		scan_id_base = base;
+		pthread_mutex_unlock(&db_lock);
+		if (ready) {
+			int replaced = update_index(&reread, true);
+			pthread_mutex_lock(&db_lock);
+			exec(scan_db_failed ? "ROLLBACK" : "COMMIT");
+			pthread_mutex_unlock(&db_lock);
+			if (rules.join_albums && !scan_db_failed) {
+				char sql[160];
+				snprintf(sql, sizeof(sql), "SELECT DISTINCT album FROM MEDIA_TABLE WHERE id > %d AND album <> ''", base);
+				int count = 0;
+				char **albums = album_names(sql, &count);
+				album_join(albums, count);
+				names_free(albums, count);
+			}
+			printf("library: %d changed file(s) read again\n", replaced);
+		} else {
+			fprintf(stderr, "library: cannot read changed files again, the database is not answering\n");
+		}
+		pthread_mutex_lock(&db_lock);
+		finalize_statements();
+		scan_id_base = 0;
+		if (ready) {
+			prune_names();
+			links_check();
+			bump_generation(GEN_MEDIA);
+		}
+		if (db) {
+			sqlite3_db_release_memory(db);
+		}
+		pthread_mutex_unlock(&db_lock);
+	}
+	namelist_free(&reread);
+
+	int64_t last = 0;
+	for (int i = 0; i < files->count; i++) {
+		char album[600];
+		int64_t id = library_track_album_value(files->names[i], album, sizeof(album)) ? covertone_album_id(album) : 0;
+		if (id && id != last) {
+			covertone_look_again(id);
+		}
+		last = id;
+	}
+}
+
 static void *scan_thread_func(void *arg) {
 	(void)arg;
 
@@ -8167,6 +8256,7 @@ static void *scan_thread_func(void *arg) {
 		}
 		break;
 	case SCAN_REORGANIZE:
+	case SCAN_FILES:
 		break;
 	}
 
@@ -8181,7 +8271,20 @@ static void *scan_thread_func(void *arg) {
 	bool attempted = false;
 	bool done = false;
 	for (;;) {
+		namelist_t files;
+		if (!scan_cancel && !scan_db_failed && touched_take(&files)) {
+			files_run(&files);
+			namelist_free(&files);
+			if (update_listener) {
+				update_listener(LIBRARY_UPDATE_FILES, 0, 0, 0);
+			}
+			continue;
+		}
 		pthread_mutex_lock(&rules_lock);
+		if (touched.count > 0 && !scan_cancel && !scan_db_failed) {
+			pthread_mutex_unlock(&rules_lock);
+			continue; // named between the two
+		}
 		bool wanted = reorganize_pending || (scan_mode == SCAN_REORGANIZE && !attempted);
 		bool again = wanted && done == attempted && !scan_cancel && !scan_db_failed;
 		if (again && reorganize_pending) {
@@ -8219,7 +8322,7 @@ static bool scan_launch(const char *root, scan_mode_t mode) {
 	// The close gate and publication of a new scanner share this lock, so
 	// prepare_close cannot miss a launch still filling in its initial state.
 	pthread_mutex_lock(&rules_lock);
-	if (atomic_load(&database_preparing_close) || !db || scan_running || ((!root || !root[0]) && mode != SCAN_REORGANIZE)) {
+	if (atomic_load(&database_preparing_close) || !db || scan_running || ((!root || !root[0]) && mode != SCAN_REORGANIZE && mode != SCAN_FILES)) {
 		pthread_mutex_unlock(&rules_lock);
 		return false;
 	}
@@ -8237,7 +8340,7 @@ static bool scan_launch(const char *root, scan_mode_t mode) {
 	scan_stop_asked = false;
 	scan_db_failed = false;
 	scan_running = true;
-	set_scan_folder(mode == SCAN_REORGANIZE ? "" : root);
+	set_scan_folder(root ? root : "");
 
 	// Off by default: a line per file is a write to the card per file, which
 	// slows the scan and wears the card. It is turned on to catch a death that
@@ -8259,6 +8362,22 @@ static bool scan_launch(const char *root, scan_mode_t mode) {
 	pthread_detach(scan_thread);
 	pthread_mutex_unlock(&rules_lock);
 	return true;
+}
+
+void library_files_changed(const char *const *paths, int count) {
+	pthread_mutex_lock(&rules_lock);
+	for (int i = 0; i < count; i++) {
+		if (!namelist_has(&touched, paths[i])) {
+			namelist_add(&touched, paths[i]);
+		}
+	}
+	bool running = scan_running;
+	pthread_mutex_unlock(&rules_lock);
+	// A run under way takes them before it ends; a player without an index forgets them
+	// with the next card.
+	if (!running && library_is_open()) {
+		scan_launch(NULL, SCAN_FILES);
+	}
 }
 
 bool library_scan_start(const char *root) {

@@ -66,7 +66,7 @@
 #include "src/system/device/led.h"
 #include "src/system/device/perfstat.h"
 #include "src/system/device/power.h"
-#include "src/system/gearboy/gearboy.h"
+#include "src/system/plugins/pluginscreen.h"
 #include "src/system/library/covertone.h"
 #include "src/system/library/covertonefan.h"
 #include "src/system/library/library.h"
@@ -663,12 +663,12 @@ static void audiobook_seek_by(double delta, const device_state_t *state) {
 // 2.0: a station counts with the music. The player's menu offers the sleep
 // timer on a station too (the handoff), and falling asleep to the radio is
 // the commonest use of one; stopping it is the stop the button makes
-// (sleep_timer_cb). The Game Boy and the receiver stay outside.
+// (sleep_timer_cb). A plugin that has the screen and the receiver stay outside.
 static sleeptimer_kind_t sleeptimer_kind_playing(void) {
 	if (radio_is_active()) {
 		return SLEEPTIMER_MUSIC;
 	}
-	if (gearboy_running() || btreceiver_is_active()) {
+	if (pluginscreen_running() || btreceiver_is_active()) {
 		return SLEEPTIMER_COUNT;
 	}
 	if (audiobook_is_playing()) {
@@ -3272,6 +3272,8 @@ static void cover_look_again(void) {
 // refresh_cover() zeroes both before the buffers are freed.
 const lv_image_dsc_t *player_cover_image(void) { return current_cover.pixels ? &current_cover.dsc : NULL; }
 
+bool player_cover_missing(void) { return !cover_request_outstanding && cover_id_state == COVER_ID_IDLE && (!current_cover.pixels || current_cover.stand_in); }
+
 uint32_t player_cover_generation(void) { return current_cover.display_generation; }
 uint32_t player_backdrop_generation(void) { return current_backdrop.display_generation; }
 
@@ -5665,6 +5667,13 @@ void player_mini_mode_changed(void) {
 		np_mini_from_cover();
 		np_mini_thumb_refresh();
 	}
+}
+
+void player_file_changed(void) {
+	np_thumb240_drop();
+	player_mini_mode_changed();
+	player_refresh_now_playing();
+	update_progress(); // it is the same track, and where it was
 }
 
 static void np_thumb240_drop(void) {

@@ -5,6 +5,7 @@
 #include "morepage.h"
 #include "playbackplace.h"
 #include "settingsrow.h"
+#include "lvgl/src/misc/lv_area_private.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/library/audiobooks.h"
 #include "src/gui/library/browser.h"
@@ -17,6 +18,8 @@
 #include "src/gui/library/shufflecard.h"
 #include "src/gui/nowplaying/coverflow.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/plugins/plugintile.h"
+#include "src/gui/plugins/storepage.h"
 #include "src/gui/settings/hometiles.h"
 #include "src/gui/settings/settings.h"
 #include "src/gui/streaming/streaming.h"
@@ -49,6 +52,7 @@
 #include "src/system/core/lang.h"
 #include "src/system/library/audiobookdb.h"
 #include "src/system/net/wifi.h"
+#include "src/system/plugins/pluginstore.h"
 #include "src/system/streaming/yandex.h"
 #ifdef SONIX_ZVUK
 #include "src/system/streaming/zvuk.h"
@@ -111,15 +115,19 @@ static struct {
 } search_inputs[SEARCH_SOURCE_MAX + 2];
 static char shared_search_query[256];
 static int search_input_count;
-static const char *ids[] = {"music", "streaming", "networks", "audiobooks", "settings", "continue_book", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all", "music_albums", "music_artists", "music_album_artists", "music_genres", "music_years", "music_favourites", "music_most_played", "music_recent_added", "music_recent_played", "music_playlists", "music_browse", "search", "files", "yandex_wave", "yandex_liked", "spotify", "zvuk_wave", "dac", "metronome", "gearboy", "ebook", "flappy", "bt_dac"};
-static const char *tags[] = {"music", "streaming", "wireless", "audiobooks", "settings", "home_resume_book_short", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all_tracks", "albums", "artists", "music_album_artists", "music_genres", "music_year", "favourites", "music_most_played", "music_recently_added", "queue_history", "playlists", "music_browse", "home_search", "tile_files", "yandex_my_wave", "yandex_liked", "spotify", "zvuk_wave", "home_dac_tile", "metronome", "gearboy", "books", "flappy_bird", "home_bt_dac"};
+static const char *ids[] = {"music", "streaming", "networks", "audiobooks", "settings", "continue_book", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all", "music_albums", "music_artists", "music_album_artists", "music_genres", "music_years", "music_favourites", "music_most_played", "music_recent_added", "music_recent_played", "music_playlists", "music_browse", "search", "files", "yandex_wave", "yandex_liked", "spotify", "zvuk_wave", "dac", "metronome", "gearboy", "ebook", "flappy", "bt_dac", "plugins", "plugin1", "plugin2", "plugin3", "plugin4", "plugin5", "plugin6", "plugin7", "plugin8", "plugin9", "plugin10", "plugin11", "plugin12", "plugin13", "plugin14", "plugin15", "plugin16"};
+static const char *tags[] = {"music", "streaming", "wireless", "audiobooks", "settings", "home_resume_book_short", "tidal", "qobuz", "radio", "podcasts", "subsonic", "yandex", "zvuk", "music_all_tracks", "albums", "artists", "music_album_artists", "music_genres", "music_year", "favourites", "music_most_played", "music_recently_added", "queue_history", "playlists", "music_browse", "home_search", "tile_files", "yandex_my_wave", "yandex_liked", "spotify", "zvuk_wave", "home_dac_tile", "", "", "books", "flappy_bird", "home_bt_dac", "plugins", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}; // a plugin has a name of its own
 static const lv_image_dsc_t *icons[] = {&icon_menu_music_tile, &icon_menu_streaming_tile, &icon_menu_wireless_tile, &icon_menu_audiobooks_tile, &icon_menu_settings_tile, &icon_menu_audiobook_continue_tile};
 
 _Static_assert(sizeof(ids) / sizeof(ids[0]) == HOME_ITEM_COUNT, "Home IDs must match items");
 _Static_assert(sizeof(tags) / sizeof(tags[0]) == HOME_ITEM_COUNT, "Home tags must match items");
+_Static_assert(HOME_ITEM_COUNT - HOME_PLUGIN_1 == PLUGIN_SLOTS, "A tile for every plugin");
 _Static_assert(HOME_MUSIC_BROWSE - HOME_MUSIC_ALL + 1 == MUSIC_TILE_COUNT, "Music shortcuts must match tiles");
 
 static bool valid(home_item_t item) { return item >= 0 && item < HOME_ITEM_COUNT; }
+// The Game Boy and the metronome were parts of the player once: the plugins they became
+// have those tiles, where they were put.
+static bool is_plugin(home_item_t item) { return (item >= HOME_PLUGIN_1 && item <= HOME_PLUGIN_16) || item == HOME_GEARBOY || item == HOME_METRONOME; }
 static bool contains(home_item_t item) {
 	for (int i = 0; i < order_n; i++)
 		if (order[i] == item)
@@ -131,7 +139,7 @@ static bool contains(home_item_t item) {
 // wait in the "add" list until something asks for them.
 // None of them may go missing from that list: a tile taken off has to be
 // somewhere to be put back from (hometiles.c, the categories).
-static const home_item_t canonical[] = {HOME_MUSIC, HOME_STREAMING, HOME_NETWORKS, HOME_AUDIOBOOKS, HOME_SETTINGS, HOME_CONTINUE_BOOK, HOME_DAC, HOME_BT_DAC, HOME_METRONOME, HOME_GEARBOY, HOME_EBOOKS, HOME_FILES, HOME_FLAPPY};
+static const home_item_t canonical[] = {HOME_MUSIC, HOME_STREAMING, HOME_NETWORKS, HOME_AUDIOBOOKS, HOME_SETTINGS, HOME_CONTINUE_BOOK, HOME_DAC, HOME_BT_DAC, HOME_EBOOKS, HOME_FILES, HOME_FLAPPY, HOME_PLUGINS};
 
 // The tiles of that list the listener took off the launcher. Remembered by
 // name next to the row itself: without it a tile taken off was a tile the
@@ -168,8 +176,9 @@ static void defaults(void) {
 }
 
 // The settings the row of names is kept in. One holds 127 characters and the
-// eighteen longest names take twice that, so the row runs on from one into the
-// next, always between two names.
+// twenty-four longest names take 309 with their commas, so the row runs on from
+// one into the next, always between two names: a break wastes no more than the
+// longest name and its comma, and three settings hold 341 at the worst.
 static const char *const row_keys[] = {"tiles", "tiles_more", "tiles_rest"};
 #define ROW_KEYS_N ((int)(sizeof(row_keys) / sizeof(row_keys[0])))
 
@@ -229,11 +238,15 @@ bool main_menu_available(home_item_t item) {
 		return streaming_home_entry(ids[item], NULL);
 	if (item == HOME_ZVUK_WAVE)
 		return streaming_home_entry("zvuk", NULL);
+	if (item == HOME_PLUGINS)
+		return pluginstore_available() || plugins_count();
+	if (is_plugin(item))
+		return plugintile_entry(plugintile_at(item), NULL);
 	if (item >= HOME_DAC)
 		return morepage_tool_available(item);
 	return valid(item) && (item <= HOME_CONTINUE_BOOK || item >= HOME_MUSIC_ALL || streaming_home_entry(ids[item], NULL));
 }
-const char *main_menu_tag(home_item_t item) { return valid(item) ? tags[item] : "more"; }
+const char *main_menu_tag(home_item_t item) { return is_plugin(item) ? plugintile_name(plugintile_at(item)) : valid(item) ? tags[item] : "more"; }
 static const lv_image_dsc_t *home_tile_glyph(home_item_t item) {
 	if (item == HOME_YANDEX_WAVE || item == HOME_ZVUK_WAVE)
 		return &icon_menu_tidal_tile;
@@ -246,6 +259,10 @@ static const lv_image_dsc_t *home_tile_glyph(home_item_t item) {
 		return &icon_search_tile;
 	if (item == HOME_FILES)
 		return &icon_menu_file_explorer_tile;
+	if (item == HOME_PLUGINS)
+		return &icon_menu_plugins_tile;
+	if (is_plugin(item))
+		return plugintile_icon(plugintile_at(item));
 	if (item >= HOME_DAC && morepage_tool_entry(item, &entry))
 		return entry.icon;
 	if (((item > HOME_CONTINUE_BOOK && item <= HOME_ZVUK) || item == HOME_SPOTIFY) && streaming_home_entry(ids[item], &entry))
@@ -342,6 +359,12 @@ bool main_menu_get_entry(home_item_t item, grid_entry_t *out) {
 		return true;
 	}
 #endif
+	if (item == HOME_PLUGINS) {
+		*out = (grid_entry_t){"plugins", &icon_menu_plugins_tile, NULL, storepage_open, storepage_description};
+		return true;
+	}
+	if (is_plugin(item))
+		return plugintile_entry(plugintile_at(item), out);
 	if (item >= HOME_DAC)
 		return morepage_tool_entry(item, out);
 	if (item > HOME_CONTINUE_BOOK)
@@ -919,6 +942,74 @@ static void page_sliding_cb(lv_event_t *e) {
 		page_dots_update();
 }
 
+// The ground between the tiles. Painted from edge to edge, as LVGL does it, most of it
+// went under the tiles at once: of everything a turn of the desktops puts on the glass,
+// a quarter. So the middle of every opaque tile is left out, all its width between the
+// rounded corners; whatever else the ground may be one day is left to LVGL.
+#define GROUND_PIECES 64
+
+static struct {
+	lv_area_t clip;
+	bool ours;
+} ground;
+
+static bool tile_covers(lv_obj_t *tile, lv_area_t *middle) {
+	if (lv_obj_get_style_bg_opa(tile, LV_PART_MAIN) < LV_OPA_MAX || lv_obj_get_style_opa(tile, LV_PART_MAIN) < LV_OPA_MAX || lv_obj_get_style_opa_layered(tile, LV_PART_MAIN) < LV_OPA_MAX || lv_obj_get_style_transform_scale_x(tile, LV_PART_MAIN) != LV_SCALE_NONE || lv_obj_get_style_transform_scale_y(tile, LV_PART_MAIN) != LV_SCALE_NONE || lv_obj_get_style_transform_width(tile, LV_PART_MAIN) < 0 || lv_obj_get_style_transform_height(tile, LV_PART_MAIN) < 0)
+		return false;
+	lv_obj_get_coords(tile, middle);
+	int32_t radius = lv_obj_get_style_radius(tile, LV_PART_MAIN);
+	middle->y1 += radius;
+	middle->y2 -= radius;
+	return middle->y1 <= middle->y2 && lv_obj_area_is_visible(tile, middle);
+}
+
+static void ground_cb(lv_event_t *e) {
+	lv_layer_t *layer = lv_event_get_layer(e);
+	if (lv_event_get_code(e) == LV_EVENT_DRAW_MAIN_END) {
+		if (ground.ours)
+			layer->_clip_area = ground.clip;
+		ground.ours = false;
+		return;
+	}
+	ground.ours = false;
+	lv_draw_rect_dsc_t dsc;
+	lv_draw_rect_dsc_init(&dsc);
+	dsc.base.layer = layer;
+	lv_obj_init_draw_rect_dsc(main_menu_screen, LV_PART_MAIN, &dsc);
+	if (dsc.bg_opa < LV_OPA_MAX || dsc.bg_grad.dir != LV_GRAD_DIR_NONE || dsc.bg_image_src || dsc.radius || (dsc.border_width && dsc.border_opa > LV_OPA_MIN) || (dsc.shadow_width && dsc.shadow_opa > LV_OPA_MIN) || (dsc.outline_width && dsc.outline_opa > LV_OPA_MIN))
+		return;
+
+	lv_area_t piece[GROUND_PIECES + 4], whole;
+	lv_obj_get_coords(main_menu_screen, &whole);
+	if (!lv_area_intersect(&piece[0], &whole, &layer->_clip_area))
+		return;
+	int n = 1;
+	for (int p = 0; p < HOME_PAGES_MAX; p++) {
+		for (uint32_t i = 0; page_grid[p] && !lv_obj_is_hidden(page_box[p]) && i < lv_obj_get_child_count(page_grid[p]); i++) {
+			lv_area_t tile, left[4];
+			if (!tile_covers(lv_obj_get_child(page_grid[p], (int32_t)i), &tile))
+				continue;
+			for (int k = n - 1; k >= 0 && n <= GROUND_PIECES; k--) {
+				int8_t pieces = lv_area_diff(left, &piece[k], &tile);
+				if (pieces < 0)
+					continue; // the two have nothing in common
+				piece[k] = piece[--n];
+				for (int j = 0; j < pieces; j++)
+					piece[n++] = left[j];
+			}
+		}
+	}
+	dsc.border_width = dsc.shadow_width = dsc.outline_width = 0;
+	for (int i = 0; i < n; i++)
+		lv_draw_rect(layer, &dsc, &piece[i]);
+	// What LVGL is about to paint itself comes down to one point of it.
+	ground.clip = layer->_clip_area;
+	ground.ours = true;
+	layer->_clip_area = (lv_area_t){piece[0].x1, piece[0].y1, piece[0].x1, piece[0].y1};
+	if (n == 0) // nothing of it is seen: not even that
+		layer->_clip_area = ground.clip;
+}
+
 static void page_dot_cb(lv_event_t *e) {
 	page_show((int)(intptr_t)lv_event_get_user_data(e));
 }
@@ -1171,6 +1262,8 @@ void main_menu_init(gui_config_t *cfg) {
 	// gives a little at its left edge (below), and what shows through that give
 	// is the page underneath the row, which without it is the plain display.
 	lv_obj_add_style(main_menu_screen, &theme_style_screen, 0);
+	lv_obj_add_event_cb(main_menu_screen, ground_cb, LV_EVENT_DRAW_MAIN_BEGIN, NULL);
+	lv_obj_add_event_cb(main_menu_screen, ground_cb, LV_EVENT_DRAW_MAIN_END, NULL);
 
 	// The pages slide sideways, and each one scrolls its own tiles up and down.
 	pager = lv_obj_create(main_menu_screen);

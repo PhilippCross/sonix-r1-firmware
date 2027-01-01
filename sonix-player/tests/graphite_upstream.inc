@@ -1,5 +1,4 @@
 // Native UI integration checks. All paths and settings must be disposable.
-#include "src/gui/audio/metronomepage.h"
 #include "src/gui/audio/peqpage.h"
 #include "src/gui/library/imageview.h"
 #include "src/gui/nowplaying/historypage.h"
@@ -178,17 +177,10 @@ static void upstream_run(void) {
 	case 12:
 		upstream_capture("history", dark);
 		upstream_label("Time");
-		switch_screen(metronomepage_screen);
 		break;
-	case 13: {
-		upstream_capture("metronome", dark);
-		assert(!sx_mini_visible());
-		lv_obj_t *glyph = find_image(metronomepage_screen, &icon_play_large);
-		assert(glyph && visible(glyph));
-		assert(lv_color_eq(lv_obj_get_style_image_recolor(glyph, 0), sx_pal()->on_accent));
+	case 13:
 		recoverywizard_open(NULL);
 		break;
-	}
 	case 14:
 		upstream_capture("recovery", dark);
 		assert(!recoverywizard_busy());

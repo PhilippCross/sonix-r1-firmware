@@ -26,13 +26,14 @@ void podcastdl_safe_name(const char *title, const char *fallback, char *out, siz
 static char dir[200], folder[300];
 
 static void list(const char *const *names, int count, bool whole) {
-	char path[600];
-	streamsave_order_begin(folder);
+	char file[600], path[600];
+	streamsave_order_file(folder, file, sizeof(file));
+	streamsave_order_begin(file);
 	for (int i = 0; i < count; i++) {
 		snprintf(path, sizeof(path), "%s/%s", folder, names[i]);
-		streamsave_order_add(folder, path, "Artist", names[i], 60);
+		streamsave_order_add(file, path, "Artist", names[i], 60);
 	}
-	streamsave_order_end(folder, whole);
+	streamsave_order_end(file, whole);
 }
 
 int main(void) {
@@ -89,6 +90,21 @@ int main(void) {
 	assert(!streamsave_order_read(folder, SHOWN, 4, at));
 	assert(remove(path) == 0 && rmdir(folder) == 0);
 
+	// A list whose tracks went to other folders: each by its way from the file.
+	snprintf(path, sizeof(path), "%s/Zvuk/List.m3u8", dir);
+	streamsave_order_begin(path);
+	char track[700];
+	snprintf(track, sizeof(track), "%s/Music/zvuk/Artist/One.mp3", dir);
+	streamsave_order_add(path, track, "Artist", "One", 61);
+	snprintf(track, sizeof(track), "%s/Zvuk/Two.mp3", dir);
+	streamsave_order_add(path, track, "Artist", "Two", 62);
+	streamsave_order_end(path, true);
+	char text[400] = "";
+	f = fopen(path, "rb");
+	assert(f && fread(text, 1, sizeof(text) - 1, f) > 0 && !fclose(f));
+	assert(!strcmp(text, "#EXTM3U\n#SONIX-LIST\n#EXTINF:61,Artist - One\n../Music/zvuk/Artist/One.mp3\n#EXTINF:62,Artist - Two\nTwo.mp3\n"));
+	assert(remove(path) == 0);
+
 	// The covers.
 	static uint8_t jpeg[70000];
 	memcpy(jpeg, "\xff\xd8\xff", 3);
@@ -108,6 +124,6 @@ int main(void) {
 
 	snprintf(path, sizeof(path), "%s/Zvuk", dir);
 	assert(rmdir(path) == 0 && rmdir(dir) == 0);
-	puts("PASS: names, folder, order whole and cut short, covers");
+	puts("PASS: names, folder, order whole, cut short and from afar, covers");
 	return 0;
 }

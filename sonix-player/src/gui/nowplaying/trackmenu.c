@@ -22,6 +22,8 @@
 #include "src/gui/nowplaying/npicons.h"
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/nowplaying/queueundo.h"
+#include "src/gui/plugins/plugintile.h"
+#include "src/gui/plugins/storepage.h"
 #include "src/gui/settings/musicsettings.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/shell/icons.h"
@@ -55,6 +57,7 @@
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/playlist.h"
+#include "src/system/plugins/pluginstore.h"
 #include "src/system/remote/dlna.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/provider.h"
@@ -1934,6 +1937,15 @@ static void delete_cb(void *user) {
 	confirm_show("trackmenu_delete_question", message, "delete", delete_confirmed, NULL);
 }
 
+#define COVER_PLUGIN "tags"
+
+static void find_cover_cb(void *user) {
+	(void)user;
+	player_sheet_close(false);
+	storepage_open_plugin(COVER_PLUGIN);
+	switcher_set_player_return(lv_screen_active());
+}
+
 void trackmenu_open(lv_obj_t *anchor) {
 	(void)anchor; // the sheet comes up from the bottom, wherever the button is
 
@@ -1952,7 +1964,7 @@ void trackmenu_open(lv_obj_t *anchor) {
 	snprintf(title, sizeof(title), "%.255s", ext && outside[0] ? outside : state.metadata.title[0] ? state.metadata.title : (slash ? slash + 1 : state.current_file));
 	snprintf(sub, sizeof(sub), "%s", state.live ? state.metadata.artist : metadata_shown_artist(&state.metadata));
 
-	sx_sheet_item_t items[14];
+	sx_sheet_item_t items[14 + 6];
 	int n = 0;
 	const stream_provider_t *service = !state.live && !ext ? stream_provider_for_track(state.current_file) : NULL;
 	if (!ext && loaded && playback_source_available(&state))
@@ -1968,6 +1980,7 @@ void trackmenu_open(lv_obj_t *anchor) {
 	}
 	items[n++] = (sx_sheet_item_t){player_sleep_label(), &npicon_sleep, false, false, sleep_cb, NULL};
 	items[n++] = (sx_sheet_item_t){tr("np_audio_chain"), &npicon_details, false, false, chain_cb, NULL};
+	int first_page = n;
 	if (!ext && loaded) {
 		items[n++] = (sx_sheet_item_t){tr("add_to_playlist"), &npicon_add_playlist, false, false, add_to_playlist_cb, NULL};
 		items[n++] = (sx_sheet_item_t){tr(podcast ? "trackmenu_show_podcast" : "show_album"), &npicon_album, false, false, open_album_cb, NULL};
@@ -1982,6 +1995,24 @@ void trackmenu_open(lv_obj_t *anchor) {
 	items[n++] = (sx_sheet_item_t){tr("trackmenu_queue"), &npicon_queue, false, false, open_queue_cb, NULL};
 	if (loaded && !state.live) {
 		items[n++] = (sx_sheet_item_t){tr("details"), &npicon_details, false, false, open_details_cb, NULL};
+	}
+	if (!ext && deletable(&state)) {
+		int more = plugintile_track_items(items + n, 6, state.current_file, false, true);
+		n += more;
+		// The plugin that finds one is not here: its page says what it is, and gets it.
+		if (!more && player_cover_missing() && pluginstore_available() && !plugins_known(COVER_PLUGIN)) {
+			items[n++] = (sx_sheet_item_t){tr("np_find_cover"), &icon_files_image, false, false, find_cover_cb, NULL};
+			more = 1;
+		}
+		// Where there is no cover, looking for one is seen without scrolling.
+		for (int i = n - more; player_cover_missing() && i < n; i++) {
+			if (items[i].icon == &icon_files_image) {
+				sx_sheet_item_t it = items[i];
+				memmove(&items[first_page + 1], &items[first_page], (size_t)(i - first_page) * sizeof(it));
+				items[first_page] = it;
+				break;
+			}
+		}
 	}
 	items[n++] = (sx_sheet_item_t){tr("settings"), &npicon_settings, false, false, open_settings_cb, NULL};
 	if (!ext && deletable(&state)) {

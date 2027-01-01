@@ -43,7 +43,7 @@
 #include "src/system/device/sysinfo.h"
 #include "src/system/device/sysserver.h"
 #include "src/system/device/usb.h"
-#include "src/system/gearboy/gbdb.h"
+#include "src/system/input/gamepad.h"
 #include "src/system/input/hookclicks.h"
 #include "src/system/input/keymap.h"
 #include "src/system/library/audiobookdb.h"
@@ -51,6 +51,9 @@
 #include "src/system/library/playlists.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/playhistory.h"
+#include "src/system/plugins/listenlog.h"
+#include "src/system/plugins/plugins.h"
+#include "src/system/plugins/pluginstore.h"
 #include "src/system/remote/dlna.h"
 #include "src/system/streaming/cardimport.h"
 #include "src/system/streaming/podcastcache.h"
@@ -669,12 +672,26 @@ static void storage_card_publish_locked(void);
 
 // Records the writability of a mount that has just been established, and says
 // so in the log. Returns 0 so it can stand in for the `return 0` it replaces.
+// A plugin's program is started from the card. The player's own mount allows that;
+// one that the system made before the player came may not.
+static void mount_allow_programs(const char *mount_point) {
+	struct statvfs st;
+	if (!sd_requires_mount || statvfs(mount_point, &st) || !(st.f_flag & ST_NOEXEC))
+		return;
+	unsigned long keep = st.f_flag & (ST_RDONLY | ST_NOSUID | ST_NODEV | ST_SYNCHRONOUS | ST_NOATIME | ST_NODIRATIME | ST_RELATIME); // the same bits as MS_
+	if (mount(NULL, mount_point, NULL, MS_REMOUNT | keep, NULL))
+		fprintf(stderr, "storage: %s does not let programs run, and plugins will not start: %s\n", mount_point, strerror(errno));
+	else
+		printf("storage: %s was mounted without leave to run programs; changed for the plugins\n", mount_point);
+}
+
 static int mount_settled(const char *mount_point) {
 	if (sd_requires_mount && !is_mounted(mount_point)) {
 		sd_writable = false;
 		storage_card_revoke_locked();
 		return -1;
 	}
+	mount_allow_programs(mount_point);
 	sd_writable = mount_is_writable(mount_point);
 	if (!sd_writable) {
 		fprintf(stderr,
@@ -860,9 +877,12 @@ static void card_databases_detach(void) {
 	// of play would otherwise read as "the track ended, start it again".
 	device_state_note_storage_gone();
 	audio_stop();
+	listenlog_flush();
 	// Nonblocking: no card lock is held across downloader network waits.
 	podcastdl_cancel();
 	ota_card_release();
+	pluginstore_card_release();
+	plugins_set_root(NULL); // what runs from the card is stopped here
 	podcaststate_set_root(NULL);
 
 	logging_suspend_for_usb(); // closes the on-card log file
@@ -930,7 +950,7 @@ static void card_databases_attach(const char *root) {
 	podcastsubs_set_root(root);
 	podcaststate_set_root(root);
 	dlna_set_root(root);
-	gbdb_set_root(root);
+	plugins_set_root(root);
 
 	// The log, from the setting rather than from a remembered flag: a flag does
 	// not survive two remove events, and a failed reopen consumes it for good.
@@ -2591,6 +2611,17 @@ static int bt_input_is_remote(const char *node, bool usb_only) {
 	return remote;
 }
 
+// Whether it is a gamepad. Asked first: many a pad has transport keys as well.
+static bool bt_input_is_pad(const char *node) {
+	int fd = open(node, O_RDONLY | O_NONBLOCK);
+	if (fd < 0) {
+		return false;
+	}
+	bool pad = gamepad_is(fd);
+	close(fd);
+	return pad;
+}
+
 // How many event nodes there were last time round.
 //
 // A pair of headphones connecting adds one and disconnecting takes it away, so
@@ -2754,6 +2785,7 @@ static void run_remote_clicks(const char *node, hook_clicks_t *clicks, bool usb)
 typedef struct {
 	char node[32];
 	bool usb;
+	bool pad; // a gamepad: its buttons are not transport keys (gamepad.h)
 } remote_node_t;
 
 static void *bt_input_thread_func(void *arg) {
@@ -2764,6 +2796,13 @@ static void *bt_input_thread_func(void *arg) {
 	if (fd < 0) {
 		// Appeared and vanished between the scan and the open: release it, and
 		// the scanner picks it up again if it comes back.
+		bt_input_release(node);
+		free(info);
+		return NULL;
+	}
+	if (info->pad) {
+		gamepad_read(fd, node);
+		close(fd);
 		bt_input_release(node);
 		free(info);
 		return NULL;
@@ -2913,7 +2952,8 @@ static void bt_input_scan(const char *dir, int *last_node_count) {
 		if ((size_t)snprintf(node, sizeof(node), "%s/%s", dir, e->d_name) >= sizeof(node)) {
 			continue;
 		}
-		int bus = bt_input_is_remote(node, usb_only);
+		bool pad = bt_input_is_pad(node);
+		int bus = pad ? BUS_BLUETOOTH : bt_input_is_remote(node, usb_only);
 		if (!bus || !bt_input_claim(node)) {
 			continue;
 		}
@@ -2921,6 +2961,7 @@ static void bt_input_scan(const char *dir, int *last_node_count) {
 		if (info) {
 			snprintf(info->node, sizeof(info->node), "%s", node);
 			info->usb = bus == BUS_USB;
+			info->pad = pad;
 		}
 		pthread_t thread;
 		if (info && pthread_create(&thread, NULL, bt_input_thread_func, info) == 0) {

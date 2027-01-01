@@ -279,7 +279,8 @@ static bool src_open(download_t *d) {
 		}
 		sleep(1);
 	}
-	snprintf(d->error, sizeof(d->error), "%s", http_last_error());
+	const char *why = http_last_error(); // NULL for an ordinary failure
+	snprintf(d->error, sizeof(d->error), "%s", why ? why : "");
 	return false;
 }
 

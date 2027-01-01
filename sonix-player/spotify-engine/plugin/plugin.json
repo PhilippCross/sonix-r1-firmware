@@ -1,0 +1,36 @@
+{
+  "id": "spotify",
+  "version": "@VERSION@",
+  "kind": "service",
+  "entry": "sonix_spotify",
+  "author": "Sonix rekkod-mod",
+  "name": "Spotify",
+  "about": {
+    "en": "Your Spotify library on the player. Needs Spotify Premium.",
+    "ru": "Медиатека Spotify на плеере. Нужен Spotify Premium.",
+    "de": "Deine Spotify-Mediathek auf dem Player. Braucht Spotify Premium.",
+    "es": "Tu biblioteca de Spotify en el reproductor. Necesita Spotify Premium.",
+    "fr": "Votre bibliothèque Spotify sur le lecteur. Nécessite Spotify Premium.",
+    "it": "La tua libreria Spotify sul lettore. Serve Spotify Premium.",
+    "nl": "Je Spotify-bibliotheek op de speler. Spotify Premium is nodig.",
+    "pl": "Twoja biblioteka Spotify na odtwarzaczu. Wymaga Spotify Premium.",
+    "pt": "Sua biblioteca do Spotify no player. Precisa do Spotify Premium.",
+    "cs": "Vaše knihovna Spotify v přehrávači. Vyžaduje Spotify Premium.",
+    "zh": "在播放器上收听你的 Spotify 音乐库，需要 Spotify Premium。",
+    "ja": "プレーヤーで Spotify のライブラリを楽しめます。Spotify Premium が必要です。"
+  },
+  "text": {
+    "en": "Liked songs, playlists, search and playback. After installing, press “Open” and sign in from the phone: no password is typed on the player.\n\nNothing is saved for listening offline. Made with librespot; not affiliated with Spotify AB.",
+    "ru": "Любимые треки, плейлисты, поиск и воспроизведение. После установки нажмите «Открыть» и войдите с телефона: пароль на плеере набирать не нужно.\n\nСохранения для прослушивания без сети нет. Сделано на основе librespot, со Spotify AB не связано.",
+    "de": "Lieblingssongs, Playlists, Suche und Wiedergabe. Tippe nach der Installation auf „Öffnen“ und melde dich mit dem Handy an: Am Player wird kein Passwort eingegeben.\n\nOffline wird nichts gespeichert. Basiert auf librespot; keine Verbindung zu Spotify AB.",
+    "es": "Canciones que te gustan, playlists, búsqueda y reproducción. Después de instalarlo, pulsa «Abrir» e inicia sesión desde el teléfono: no se escribe ninguna contraseña en el reproductor.\n\nNo guarda nada para escuchar sin conexión. Basado en librespot; sin relación con Spotify AB.",
+    "fr": "Titres likés, playlists, recherche et lecture. Après l’installation, touchez « Ouvrir » et connectez-vous depuis le téléphone : aucun mot de passe à saisir sur le lecteur.\n\nRien n’est enregistré pour l’écoute hors ligne. Basé sur librespot ; sans lien avec Spotify AB.",
+    "it": "Brani preferiti, playlist, ricerca e riproduzione. Dopo l’installazione tocca «Apri» e accedi dal telefono: sul lettore non si digita nessuna password.\n\nNon salva nulla per l’ascolto offline. Basato su librespot; non affiliato a Spotify AB.",
+    "nl": "Nummers die je leuk vindt, afspeellijsten, zoeken en afspelen. Tik na het installeren op ‘Openen’ en meld je aan met de telefoon: op de speler typ je geen wachtwoord.\n\nEr wordt niets offline bewaard. Gemaakt met librespot; niet verbonden aan Spotify AB.",
+    "pl": "Polubione utwory, playlisty, wyszukiwanie i odtwarzanie. Po instalacji dotknij „Otwórz” i zaloguj się z telefonu: na odtwarzaczu nie wpisuje się hasła.\n\nNic nie jest zapisywane do słuchania offline. Oparte na librespot; bez związku ze Spotify AB.",
+    "pt": "Músicas curtidas, playlists, busca e reprodução. Depois de instalar, toque em “Abrir” e entre pelo celular: nenhuma senha é digitada no player.\n\nNada é salvo para ouvir offline. Feito com librespot; sem vínculo com a Spotify AB.",
+    "cs": "Oblíbené skladby, playlisty, hledání a přehrávání. Po instalaci klepněte na „Otevřít“ a přihlaste se z telefonu: na přehrávači se žádné heslo nezadává.\n\nNic se neukládá pro poslech offline. Založeno na librespot; bez vazby na Spotify AB.",
+    "zh": "支持已点赞的歌曲、歌单、搜索和播放。安装后点按“打开”，并用手机登录：无需在播放器上输入密码。\n\n不支持离线保存。基于 librespot 制作，与 Spotify AB 无关。",
+    "ja": "お気に入りの曲、プレイリスト、検索、再生に対応しています。インストール後に「開く」をタップし、スマートフォンからログインします。プレーヤーでパスワードを入力する必要はありません。\n\nオフライン保存はできません。librespot を利用しており、Spotify AB とは関係ありません。"
+  }
+}

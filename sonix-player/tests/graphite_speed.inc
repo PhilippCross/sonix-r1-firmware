@@ -1,3 +1,5 @@
+#include "src/gui/shell/corners.h"
+#include "src/gui/shell/theme.h"
 // SONIX_UI_TEST_SPEED=1, with SONIX_PERF=3600: what a frame costs on every screen a
 // day goes through, over a card of 600 tracks in 40 albums with pictures. Prints the
 // names; the numbers are perfstat's (one "perf:" block a phase), and the "bench:"
@@ -62,6 +64,28 @@ static void do_search(int t) { if (!t) speed_call(open_search, "search"); }
 static void do_coverflow(int t) { if (!t) speed_call(coverflow_open, "cover flow"); }
 static void do_home(int t) { if (!t) speed_call(go_home, "home"); }
 static void do_home_pages(int t) { speed_drag(t % 60, 14, t < 60 ? 400 : 80, 300, t < 60 ? 80 : 400, 300); }
+// The desktops of somebody who uses them: fifteen tiles, music on, the mini player under
+// them. SONIX_UI_TEST_SPEED=home is these alone.
+static void do_home_filled(int t) {
+	static const home_item_t MORE[] = {HOME_MUSIC_ALL, HOME_MUSIC_ALBUMS, HOME_MUSIC_ARTISTS, HOME_MUSIC_FAVOURITES, HOME_MUSIC_PLAYLISTS, HOME_MUSIC_GENRES, HOME_MUSIC_YEARS, HOME_FILES, HOME_EBOOKS, HOME_DAC, HOME_BT_DAC, HOME_RADIO, HOME_PODCASTS};
+	if (t)
+		return;
+	for (size_t i = 0; i < sizeof(MORE) / sizeof(MORE[0]) && main_menu_count() < 15; i++)
+		if (!main_menu_contains(MORE[i]))
+			main_menu_move(MORE[i], main_menu_count());
+	player_sheet_close(false);
+	speed_call(go_home, "home");
+	printf("speed: %d tiles\n", main_menu_count());
+}
+static void do_home_framed(int t) { // the dearest of the themes: a frame round every tile
+	if (t)
+		return;
+	corners_set_enabled(true);
+	theme_set_palette(4);
+	theme_set_dark(true);
+}
+// Two swipes there and two back.
+static void do_home_all_pages(int t) { speed_drag(t % 60, 12, t < 120 ? 400 : 80, 300, t < 120 ? 80 : 400, 300); }
 static void do_letters(int t) { speed_drag(t, 80, 466, 180, 466, 640); }
 static void do_edge_back(int t) { speed_drag(t, 24, 3, 400, 380, 400); }
 static void do_cover_flow_swipe(int t) { speed_drag(t % 50, 12, 240, 600, 240, 300); }
@@ -145,6 +169,10 @@ static const struct {
 	{"cover flow opens", 70, do_coverflow},
 	{"cover flow, swiped", 200, do_cover_flow_swipe},
 	{"to home", 60, do_home},
+	{"home, filled", 60, do_home_filled},
+	{"home, with music", 240, do_home_all_pages},
+	{"home, in frames", 60, do_home_framed},
+	{"home, framed", 240, do_home_all_pages},
 };
 
 // Pictures on the glass that are scaled anew on every frame: ten times the price of
@@ -178,6 +206,11 @@ static void speed_states(lv_timer_t *timer) {
 	if (phase == -1) {
 		if (library_scan_running())
 			return;
+		if (!strcmp(getenv("SONIX_UI_TEST_SPEED"), "home")) {
+			do_play(0);
+			while (strcmp(SPEED[phase + 1].name, "home, filled"))
+				phase++;
+		}
 		lv_timer_set_period(timer, 16);
 		phase++;
 		t = -60;

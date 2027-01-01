@@ -47,6 +47,9 @@
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/playhistory.h"
 #include "src/system/playback/sleeptimer.h"
+#include "src/system/plugins/pluginrun.h"
+#include "src/system/plugins/listenlog.h"
+#include "src/system/plugins/plugins.h"
 #include "src/system/streaming/cardimport.h"
 #include "src/system/streaming/qobuz.h"
 #include "src/system/streaming/spotify.h"
@@ -66,8 +69,6 @@
 #include "src/system/device/sysinfo.h"
 #include "src/system/device/system.h"
 #include "src/system/device/usb.h"
-#include "src/system/gearboy/gbdb.h"
-#include "src/system/gearboy/gearboy.h"
 #include "src/system/lastfm/lastfm.h"
 #include "src/system/library/library.h"
 #include "src/system/library/playlists.h"
@@ -1940,8 +1941,7 @@ const char *panel_touch_device(void) { return fb_touch_node[0] ? fb_touch_node :
 
 // Hands the touch panel over and takes it back. While disabled the indev is
 // not polled and stops reading the node, so events pile up unread in the
-// kernel queue. Whatever re-enables it must wait a moment before trusting the
-// first touch (see gearboyplay.c).
+// kernel queue; they are thrown away on the way back (touch_forget_queued()).
 // ---------------------------------------------------------------------------
 // Touch read on demand
 //
@@ -2032,13 +2032,29 @@ static void touch_give_up_events(void) {
 	fb_touch_fd = -1;
 }
 
+// The kernel keeps a queue for every reader of the node, so while a film or a game has
+// the panel each of its touches waits in LVGL's too. They are read here for where the
+// finger is now, and for nothing else: dispatched, they would press the page that has
+// just come back -- the last one, on the film's own arrow, opened the mini player.
+static void touch_forget_queued(void) {
+	lv_indev_read_cb_t read_one = lv_indev_get_read_cb(fb_touch);
+	lv_indev_data_t old;
+	do {
+		old = (lv_indev_data_t){0};
+		read_one(fb_touch, &old);
+	} while (old.continue_reading);
+	lv_indev_wait_release(fb_touch); // nor is a finger that is still there a tap
+}
+
 void panel_touch_enable(bool enabled) {
 	if (fb_touch) {
+		if (enabled)
+			touch_forget_queued();
 		lv_indev_enable(fb_touch, enabled);
 		touch_enabled = enabled;
 		// Either way the timer runs: disabled, so the descriptor is not
-		// watched while someone else owns the panel; enabled, to drain what
-		// piled up meanwhile and park from there.
+		// watched while someone else owns the panel; enabled, to park from
+		// there.
 		touch_wake();
 	}
 }
@@ -2148,11 +2164,13 @@ static bool find_touch_node(char *out, size_t out_size) {
 			unsigned long types[(EV_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = {0};
 			unsigned long props[(INPUT_PROP_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = {0};
 			char name[64] = {0};
+			struct input_id id = {0};
+			ioctl(fd, EVIOCGID, &id);
 			bool abs = ioctl(fd, EVIOCGBIT(0, sizeof(types)), types) >= 0 && input_bit(types, EV_ABS);
 			bool direct = ioctl(fd, EVIOCGPROP(sizeof(props)), props) >= 0 && input_bit(props, INPUT_PROP_DIRECT);
 			ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
 			close(fd);
-			if (!abs || strncmp(name, "earpods_", 8) == 0) {
+			if (!abs || strncmp(name, "earpods_", 8) == 0 || id.bustype == BUS_BLUETOOTH) { // a gamepad's sticks
 				continue;
 			}
 			if (direct) {
@@ -2399,6 +2417,8 @@ int main(int argc, char **argv) {
 	subsonic_init();
 	yandex_init();
 	spotify_init();
+	plugins_init();
+	plugins_on_stop("", pluginrun_stop);
 #ifdef SONIX_ZVUK
 	zvuk_init();
 #endif
@@ -2606,14 +2626,13 @@ int main(int argc, char **argv) {
 	// root. On the simulator this is the explicitly selected host card folder.
 	const char *card_root = storage_sd_root();
 	stream_provider_set_root_all(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
+	plugins_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	cardimport_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	podcastcache_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	podcastsubs_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	podcaststate_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
 	// And where a track arriving over DLNA lands: same card, same reason.
 	dlna_set_root(card_root && card_root[0] ? card_root : gui_cfg.sd_root_path);
-	// Games/GB and Games/GBC live on that same selected card.
-	gbdb_set_root(gui_cfg.sd_root_path);
 
 	// Rows pointing into the stream caches are dropped once at boot: a cache
 	// file may be gone, and starring a streamed track goes to the account
@@ -2892,6 +2911,7 @@ int main(int argc, char **argv) {
 	// Stop new module work before ending GUI service. Existing detached work
 	// may finish/dispose privately; process exit is not a proven bounded join.
 	gui_shutdown_completions();
+	listenlog_flush();
 	library_prepare_close();
 	playhistory_shutdown();
 	library_checkpoint_shutdown();

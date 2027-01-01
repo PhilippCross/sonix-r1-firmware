@@ -437,7 +437,7 @@ static bool output_is_bluetooth(void) {
 // lost by it: there is no DAC to keep warm at that end of the link.
 static long paused_device_close_ms(void) { return output_is_bluetooth() ? 0 : PAUSED_DEVICE_CLOSE_MS; }
 
-// Set while the metronome waits for the output that a paused track still holds
+// Set while a plugin's screen waits for the output that a paused track still holds
 // (audio_external_begin_yielding): the pause hands it back at its next check
 // rather than when PAUSED_DEVICE_CLOSE_MS is up.
 static atomic_bool paused_release_wanted;
@@ -6086,7 +6086,7 @@ bool audio_external_begin_latency(int sample_rate, int channels, int bits, int b
 		return false;
 	}
 
-	// The metronome holds the output only until someone else wants it: asked,
+	// A plugin's screen holds the output only until someone else wants it: asked,
 	// it closes, and this opens the PCM afresh on this source's own terms.
 	if (external_pcm && external_yielding) {
 		external_wanted = true;
@@ -6415,6 +6415,17 @@ int audio_external_write(const void *frames, int count) {
 		return written >= out_count ? count : (int)((long long)written * count / out_count);
 	}
 	return written;
+}
+
+int audio_external_delay(void) {
+	snd_pcm_sframes_t held = 0;
+	pthread_mutex_lock(&external_lock);
+	if (!external_pcm || snd_pcm_delay(external_pcm, &held) < 0 || held < 0)
+		held = 0;
+	else if (external_dev_rate > 0 && external_dev_rate != external_rate)
+		held = (snd_pcm_sframes_t)((long long)held * external_rate / external_dev_rate);
+	pthread_mutex_unlock(&external_lock);
+	return (int)held;
 }
 
 void audio_external_end(void) {

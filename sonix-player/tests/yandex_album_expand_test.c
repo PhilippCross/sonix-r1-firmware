@@ -1,5 +1,6 @@
 // Run through yandex_album_expand_test.py, which inserts the production branch.
 #include "src/system/library/audiobookdb.h"
+#include "src/system/streaming/saveplan.h"
 #include "src/system/streaming/yandexdl.h"
 #include <assert.h>
 #include <pthread.h>
@@ -80,6 +81,7 @@ static bool run_case(const char *name, int pending, int answer, unsigned asked, 
 	strcpy(entry.track.album_id, "album");
 	strcpy(entry.track.album, "Test album");
 	strcpy(entry.book_folder, "New/Books");
+	entry.plan.tracks = SAVEPLAN_BY_ARTIST;
 	expand(entry, asked);
 	bool ok = invalid_moves == 0 && queue_len == pending + expected_added && status.queued == queue_len && failed_events == expected_errors && status.failed == expected_errors;
 	for (int i = 0; ok && i < pending; ++i) {
@@ -93,7 +95,7 @@ static bool run_case(const char *name, int pending, int answer, unsigned asked, 
 			++track;
 		char expected[32];
 		snprintf(expected, sizeof(expected), "track%d", track);
-		ok = !strcmp(queue[i].track.id, expected) && !strcmp(queue[i].book_folder, "New/Books");
+		ok = !strcmp(queue[i].track.id, expected) && !strcmp(queue[i].book_folder, "New/Books") && queue[i].plan.tracks == SAVEPLAN_BY_ARTIST;
 	}
 	printf("%s: %s; invalid_moves=%d, queue=%d, errors=%d\n", name, ok ? "PASS" : "FAIL", invalid_moves, queue_len, failed_events);
 	free(queue);

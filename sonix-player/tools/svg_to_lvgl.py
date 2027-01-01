@@ -61,7 +61,6 @@ ICONS = [
     ("settings-developer.svg", "settings_developer", 34),
     ("battery-warning.svg", "battery_warning", 48),    ("lyrics-search.svg", "lyrics_search", 36),
     ("minus.svg", "minus", 36),
-    ("ui3-metronome.svg", "menu_metronome", 34),
     ("chevron-left.svg", "chevron_left", 36),
     ("chevron-right.svg", "chevron_right", 36),
     # Marks the chosen row in a single-choice list, in place of the chevron.
@@ -319,12 +318,11 @@ ICONS = [
     ("zap.svg", "zap", 34),
     ("zap-off.svg", "zap_off", 34),
     # Corner buttons: Qobuz quality and sign-out, the remap page's side swap,
-    # and Gearboy's two save states.
+    # and a list's backup.
     ("qobuz-quality.svg", "qobuz_quality", 34),
     ("log-out.svg", "log_out", 34),
     ("swap-remap.svg", "swap_remap", 34),
     ("save-state.svg", "save_state", 34),
-    ("load-state.svg", "load_state", 34),
     # The turning wheel, at two sizes: beside a row it is a detail, in the
     # middle of the screen it is the only thing being looked at.
     ("loader-circle.svg", "loader_small", 26),
@@ -454,7 +452,6 @@ ICONS += [
     # "Remove from home" under it: the minus the rearranging mode puts on a tile.
     ("tiles-remove.svg", "tiles_remove", 34),
     ("usb-audio-out.svg", "menu_dac", 34),
-    ("files-gamepad.svg", "menu_gearboy", 34),
     ("bird.svg", "menu_flappy_bird", 34),
     ("files-book.svg", "menu_books", 34),
     ("folder-open.svg", "menu_file_explorer", 34),
@@ -517,9 +514,7 @@ TILE_GLYPHS = (
     "menu_favourites",
     "menu_file_explorer",
     "menu_flappy_bird",
-    "menu_gearboy",
     "menu_genre",
-    "menu_metronome",
     "menu_more",
     "menu_most_played",
     "menu_music",

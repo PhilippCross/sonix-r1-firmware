@@ -802,6 +802,29 @@ static void gradient_draw_part(lv_layer_t *layer, const lv_draw_buf_t *strip, co
 	layer->_clip_area = saved_clip;
 }
 
+static int glass_radius;
+void sx_palette_glass_radius(int radius) { glass_radius = radius; }
+
+// The part of the line round `shape` that lies in `band`.
+static void chrome_line(lv_layer_t *layer, const lv_area_t *shape, const lv_area_t *band, int32_t radius, lv_color_t color, lv_opa_t opa) {
+	lv_area_t clipped;
+	if (!lv_area_intersect(&clipped, band, &layer->_clip_area))
+		return;
+	lv_draw_rect_dsc_t dsc;
+	lv_draw_rect_dsc_init(&dsc);
+	dsc.bg_opa = LV_OPA_TRANSP;
+	dsc.border_width = 1;
+	dsc.border_color = color;
+	dsc.border_opa = opa;
+	dsc.radius = radius;
+	// A top-only LVGL border does not trace the complete quarter circles.
+	// Reuse the rounded-border renderer, clipped to the actual edge band.
+	lv_area_t saved_clip = layer->_clip_area;
+	layer->_clip_area = clipped;
+	lv_draw_rect(layer, &dsc, shape);
+	layer->_clip_area = saved_clip;
+}
+
 static void chrome_edge_draw(lv_event_t *e) {
 	sx_chrome_edge_t edge = (sx_chrome_edge_t)(intptr_t)lv_event_get_user_data(e);
 	lv_obj_t *obj = lv_event_get_current_target_obj(e);
@@ -828,22 +851,26 @@ static void chrome_edge_draw(lv_event_t *e) {
 			band.y2 = area.y1 + r;
 	}
 	lv_layer_t *layer = lv_event_get_layer(e);
-	lv_area_t clipped;
-	if (!lv_area_intersect(&clipped, &band, &layer->_clip_area))
-		return;
-	lv_draw_rect_dsc_t dsc;
-	lv_draw_rect_dsc_init(&dsc);
-	dsc.bg_opa = LV_OPA_TRANSP;
-	dsc.border_width = 1;
-	dsc.border_color = color;
-	dsc.border_opa = opa;
-	dsc.radius = r;
-	// A top-only LVGL border does not trace the complete quarter circles.
-	// Reuse the rounded-border renderer, clipped to the actual edge band.
-	lv_area_t saved_clip = layer->_clip_area;
-	layer->_clip_area = clipped;
-	lv_draw_rect(layer, &dsc, &area);
-	layer->_clip_area = saved_clip;
+	const int32_t right = lv_display_get_horizontal_resolution(NULL) - 1, bottom = lv_display_get_vertical_resolution(NULL) - 1;
+	if (pal.edge_frame && glass_radius && area.x1 <= 0 && area.x2 >= right && area.y1 <= bottom && area.y2 >= bottom) {
+		// The strip at the foot of the glass, and a sheet that runs on under it: the
+		// rounded corners of the glass would cut the frame, so it turns with them.
+		lv_area_t foot = {area.x1, LV_MAX(area.y1, bottom + 1 - glass_radius), area.x2, bottom};
+		lv_area_t shape = {area.x1, LV_MIN(area.y1, bottom + 1 - 2 * glass_radius), area.x2, bottom};
+		chrome_line(layer, &shape, &foot, glass_radius, color, opa);
+		// Once more on the arcs alone: the glass's own mask takes the outer half of
+		// their smoothing, and they would look thinner than the sides.
+		lv_area_t arc = foot;
+		arc.x2 = foot.x1 + glass_radius - 1;
+		chrome_line(layer, &shape, &arc, glass_radius, color, opa);
+		arc.x1 = foot.x2 + 1 - glass_radius;
+		arc.x2 = foot.x2;
+		chrome_line(layer, &shape, &arc, glass_radius, color, opa);
+		band.y2 = foot.y1 - 1;
+		if (band.y2 < band.y1)
+			return;
+	}
+	chrome_line(layer, &area, &band, r, color, opa);
 }
 
 void sx_chrome_edge(lv_obj_t *obj, sx_chrome_edge_t edge) {

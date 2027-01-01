@@ -73,11 +73,11 @@ bool theme_is_dark(void);
 void theme_toggle(void);
 
 // Graphite (-2) is the default when the setting is absent. Cover (-1) and the
-// six saved preset indices (0..5) keep their meanings. Gray is appended at 6.
+// saved preset indices keep their meanings: 0..5, gray at 6, the later ones after it.
 #define THEME_ACCENT_PALETTE (-3)
 #define THEME_PALETTE_COUNT 9
 #define THEME_LCD_LAMP_COUNT 5
-#define THEME_ACCENT_COUNT 7
+#define THEME_ACCENT_COUNT 15
 #define THEME_ACCENT_GRAY 6
 #define THEME_ACCENT_COVER (-1)
 #define THEME_ACCENT_GRAPHITE (-2)

@@ -202,12 +202,15 @@ void sx_gradient_paint(lv_obj_t *obj, lv_draw_buf_t *const *slot);
 // Other families omit edges on contrasting surfaces.
 typedef enum { SX_CHROME_SHEET, SX_CHROME_MINI, SX_CHROME_SHADE, SX_CHROME_FLOATING, SX_CHROME_TOAST } sx_chrome_edge_t;
 void sx_chrome_edge(lv_obj_t *obj, sx_chrome_edge_t edge);
+// How round the corners of the glass itself are, 0 when they are square (corners.c): a
+// complete frame that reaches down to them follows their arc instead of being cut by it.
+void sx_palette_glass_radius(int radius);
 
 // ---------------------------------------------------------------------------
 // For theme.c only
 // ---------------------------------------------------------------------------
 
-// The three Appearance choices. `accent` is a preset index (0..5) or -1 for
+// The three Appearance choices. `accent` is a preset index (0 and up) or -1 for
 // "from the cover". Recomputes; does not notify.
 void sx_palette_configure(bool dark, int accent, lv_color_t preset, bool tint);
 // Set options before configure; no independent recompute or notification.

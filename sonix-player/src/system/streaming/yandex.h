@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 // Yandex Music: sign-in, the library, My Wave and the address of a track's file.
 //
@@ -49,6 +50,7 @@ typedef struct {
 	char album_id[YANDEX_ID_MAX]; // its first album, digits; empty for a user upload
 	char title[YANDEX_TITLE_MAX];
 	char artist[YANDEX_NAME_MAX];
+	uint8_t artist_first; // how much of `artist` is the first of several; 0: all of it
 	char album[YANDEX_TITLE_MAX];
 	char cover[YANDEX_URL_MAX]; // already a full https:// URL, see yandex_cover_url()
 	int duration;				// seconds

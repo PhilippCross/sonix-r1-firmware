@@ -12,7 +12,7 @@ Open-source firmware with an interface of its own for the HiBy R1. The cover fol
 
 ## New in 1.6
 
-> Version 1.6.2 is still a test build. To get it, turn on "Test builds" in "Settings → System → Update firmware", or take the file from [Releases](https://github.com/PhilippCross/sonix-r1-firmware/releases). The latest regular version is 1.5.6.
+> The player can update itself: "Settings → System → Update firmware → Check for updates". Game Boy and the metronome are plugins now: after updating from 1.5 install them once from the catalogue; saves and settings stay.
 
 <p align="center"><img src="screenshots/1.6/en/new.gif" width="500" alt="Plugins, games, video, statistics and new colours"></p>
 
@@ -83,7 +83,7 @@ Hold the player upright or on its side. There are save states, and the games' ow
 
 A week, a month, a year and all time: artists, albums, tracks, your favourite hours, records and a review of the year. Everything is counted on the player and sent nowhere.
 
-How plugins work and how to write one is in the [guide](https://github.com/PhilippCross/sonix-r1-firmware/blob/test/docs/guides/PLUGINS.md) (in Russian).
+How plugins work and how to write one is in the [guide](docs/guides/PLUGINS.md) (in Russian).
 
 ## The player as a DAC, with and without a wire
 
@@ -213,22 +213,20 @@ Tracks, albums, artists, genres, years and folders. One search over the card and
 
 ## What's new
 
-**1.6.2, still a test build**
+**1.6.2**
 
+- A plugin catalogue on the home screen, everything is installed to the card right on the player.
+- A video player, listening statistics, NES, Mega Drive and SNES emulators, Spotify.
+- Game Boy and the metronome are plugins now too. After the update install them once from the catalogue; settings and saves stay. Game Boy now takes half the processor time.
 - "Find cover" in the menu of a track and of an album, through the Tags plugin.
 - The Tags plugin: edit the tags of a track or a folder, fill them in from the internet, find albums without covers, repair garbled Cyrillic.
 - The Headphones plugin: sides, phase, all frequencies, bass and rattle, balance, noise.
-- The home screen and the lists under the mini player take less of the processor to draw.
-
-**1.6.1, a test build**
-
-- Plugins: a catalogue on the home screen, everything is installed to the card right on the player.
-- A video player, listening statistics, NES, Mega Drive and SNES emulators, Spotify.
-- Game Boy and the metronome are plugins now too. After the update install them once from the catalogue; settings and saves stay. Game Boy now takes half the processor time.
 - Bluetooth gamepads for the emulators and the video player.
+- "Saving tracks": a folder of your choice, a layout by artist or by album, a progress ring in the status bar.
 - 24 tiles on four pages instead of 18.
 - 15 accent colours instead of 7.
-- "Saving tracks": a folder of your choice, a layout by artist or by album, a progress ring in the status bar.
+- The home screen and the lists under the mini player take less of the processor to draw.
+- In the outlined themes the frame of the mini player and of the menus is no longer cut at rounded corners.
 
 **1.5.6**
 

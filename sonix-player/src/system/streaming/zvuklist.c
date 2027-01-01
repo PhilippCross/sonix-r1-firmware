@@ -30,6 +30,7 @@ typedef struct {
 	int track_number;
 	int year;
 	bool available;
+	uint8_t artist_first;
 	zvuk_content_t content;
 } head_t;
 
@@ -43,7 +44,7 @@ static char *pack(const zvuk_track_t *t) {
 	if (!p) {
 		return NULL;
 	}
-	head_t h = {t->duration, t->track_number, t->year, t->available, t->content};
+	head_t h = {t->duration, t->track_number, t->year, t->available, t->artist_first, t->content};
 	memcpy(p, &h, sizeof(h));
 	char *at = p + sizeof(h);
 	for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
@@ -63,6 +64,7 @@ static void unpack(const char *p, zvuk_track_t *t) {
 	t->year = h.year;
 	t->available = h.available;
 	t->content = h.content;
+	t->artist_first = h.artist_first;
 	struct {
 		char *out;
 		size_t size;
