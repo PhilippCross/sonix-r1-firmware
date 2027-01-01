@@ -10,4 +10,8 @@
 void pluginpage_init(gui_config_t *cfg);
 void pluginpage_open(const char *id, const char *name);
 
+// One of its pages, from somewhere else in the player: going back from it leads there.
+void pluginpage_open_at(const char *id, const char *name, const char *open, const char *input);
+lv_obj_t *pluginpage_screen(void); // NULL until one was opened
+
 #endif

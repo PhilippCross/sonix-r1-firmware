@@ -205,8 +205,8 @@ bool library_card_returned(const char *root);
 // About library_reorganize(): REORGANIZING on the thread that asked,
 // REORGANIZED on the scan thread when it is done, or STOPPED when it was not.
 //
-// And SCANNED on the scan thread when a library_scan_start() scan has gone
-// through to the end.
+// SCANNED on the scan thread when a library_scan_start() scan has gone
+// through to the end, and FILES when library_files_changed() was seen to.
 typedef enum {
 	LIBRARY_UPDATE_LOOKING,
 	LIBRARY_UPDATE_ADDING,
@@ -215,9 +215,15 @@ typedef enum {
 	LIBRARY_UPDATE_REORGANIZING,
 	LIBRARY_UPDATE_REORGANIZED,
 	LIBRARY_UPDATE_SCANNED,
+	LIBRARY_UPDATE_FILES,
 } library_update_event_t;
 typedef void (*library_update_listener_t)(library_update_event_t event, int added, int removed, int updated);
 void library_set_update_listener(library_update_listener_t listener);
+
+// Files on the card were changed from inside the player: their tags, or the picture beside
+// them. The ones in the index are read into it again and their albums get their picture
+// anew, on the scan thread; nothing else of the card is looked at. Any thread.
+void library_files_changed(const char *const *paths, int count);
 
 // Whether there is an index to ask. False while the card is handed to a
 // computer over USB -- the export closes the database -- while the card is out,

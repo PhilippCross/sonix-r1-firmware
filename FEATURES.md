@@ -40,6 +40,25 @@
   `tests/console_probe.c`, `tests/film_probe.c`. None of them was measured on a real player
   yet.
 
+## Covers, tags, headphones (1.6.2)
+
+- **Find cover** in the menu of a track, in the player and in lists, and of an album: the
+  plugin **Tags** searches Deezer and iTunes for it, shows what there is, and puts the
+  chosen one into the album's folder, or into the files where a folder holds several albums.
+  The player shows it at once, without a scan of the card.
+- **Tags** also edits title, artist, album, year, genre and numbers of a track or of a whole
+  folder, fills them in from the internet or from the names of files, finds all albums
+  without covers, and turns "Ïàðóñà" back into Russian. FLAC, MP3, M4A, Ogg, Opus, APE, WavPack,
+  WAV, AIFF, DSF. A write that is cut off anywhere leaves the file as it was, or is undone
+  when the plugin is opened next. `tests/tags_test.py`, `SONIX_UI_TEST_PLUGINS_OWN=tags`
+  with `tools/covers_mock.py`.
+- **Headphones**: left and right, phase, all frequencies, bass, balance of the sides, noise.
+  `tests/phones_test.c`, `SONIX_UI_TEST_PLUGINS_OWN=phones`.
+- For plugins: lines of their own in the menu of a track (`track`), pictures from an address
+  and in a grid, buttons, lines to type into, more time for long work, and a word to the
+  player about files they have changed.
+- None of this has been tried on a real player yet.
+
 ## Gamepads (1.6.1)
 
 - A gamepad is paired where headphones are, and drives the programs with a screen of their

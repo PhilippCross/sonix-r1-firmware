@@ -116,6 +116,17 @@ bool plugin_manifest_parse(const json_doc_t *doc, int obj, plugin_manifest_t *ou
 	json_obj_str(doc, obj, "screen", out->screen, sizeof(out->screen));
 	out->listens = json_obj_bool(doc, obj, "listens", false);
 
+	int track = json_get(doc, obj, "track");
+	for (int i = 0; track >= 0 && i < json_len(doc, track) && out->track_items < PLUGIN_TRACK_ITEMS; i++) {
+		plugin_track_item_t *line = &out->track[out->track_items];
+		int one = json_at(doc, track, i);
+		if (!local_text(doc, one, "title", line->title, sizeof(line->title)) || !json_obj_str(doc, one, "open", line->open, sizeof(line->open)))
+			continue;
+		json_obj_str(doc, one, "icon", line->icon, sizeof(line->icon));
+		line->album = json_obj_bool(doc, one, "album", false);
+		out->track_items++;
+	}
+
 	int files = json_get(doc, obj, "files");
 	int count = json_len(doc, files);
 	if (files < 0 || doc->toks[files].type != JSON_ARRAY || count < 1 || count > PLUGIN_FILES_MAX)
@@ -352,6 +363,8 @@ bool plugins_at(int slot, plugin_t *out) {
 			snprintf(out->version, sizeof(out->version), "%s", from->of->version);
 			snprintf(out->about, sizeof(out->about), "%s", from->of->about);
 			out->only_screen = !strcmp(from->of->entry, from->of->screen);
+			out->track_items = from->of->track_items;
+			memcpy(out->track, from->of->track, sizeof(out->track));
 		}
 		out->kind = from->kind;
 		out->here = from->here;

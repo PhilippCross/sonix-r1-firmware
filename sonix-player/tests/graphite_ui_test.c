@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "lvgl/src/core/lv_obj_private.h"
 #include "src/gui/bluetooth/btaudio.h"
 #include "src/gui/bluetooth/btsettings.h"
 #include "src/gui/ebook/ebookpage.h"
@@ -190,8 +191,38 @@ static void build_rows(void) {
 	lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
 	lv_indev_set_read_cb(pointer, read_pointer);
 }
+// SONIX_UI_TEST_WHOLE=1: what the glass shows was painted piece by piece, each time no
+// more than had changed. All of it painted anew must be the same picture.
+static void whole_is_the_same(const char *name) {
+	if (!strcmp(getenv("SONIX_UI_TEST_WHOLE"), "bars")) // as it was before the bars were left out
+		lv_obj_repaint_cb = NULL;
+	int w, h;
+	const uint16_t *pixels = display_capture_frame(&w, &h);
+	uint16_t *before = malloc((size_t)w * (size_t)h * 2);
+	assert(pixels && before);
+	memcpy(before, pixels, (size_t)w * (size_t)h * 2);
+	lv_obj_invalidate(lv_screen_active());
+	lv_obj_invalidate(lv_layer_top());
+	lv_obj_invalidate(lv_layer_sys());
+	lv_display_refr_timer(lv_display_get_refr_timer(lv_display_get_default()));
+	pixels = display_capture_frame(&w, &h);
+	int differ = 0, x1 = w, y1 = h, x2 = -1, y2 = -1;
+	for (int i = 0; i < w * h; i++)
+		if (pixels[i] != before[i]) {
+			differ++;
+			x1 = LV_MIN(x1, i % w), x2 = LV_MAX(x2, i % w), y1 = LV_MIN(y1, i / w), y2 = LV_MAX(y2, i / w);
+		}
+	free(before);
+	if (differ)
+		printf("UI_WHOLE %s: %d points differ, %d,%d-%d,%d\n", name, differ, x1, y1, x2, y2);
+	else
+		printf("UI_WHOLE %s: the same\n", name);
+}
+
 static void capture(const char *name) {
 	lv_refr_now(NULL);
+	if (getenv("SONIX_UI_TEST_WHOLE"))
+		whole_is_the_same(name);
 	int w, h;
 	uint16_t *pixels = display_capture_frame(&w, &h);
 	char path[512];

@@ -161,7 +161,7 @@ static void insert(const char *root) {
 	usleep(200000);
 }
 static char *page(const char *open, const char *input, pluginrun_result_t *how) {
-	char *text = pluginrun_page("probe", open, input, pluginrun_begin(), how);
+	char *text = pluginrun_page("probe", open, input, "", 0, pluginrun_begin(), how);
 	assert(!text == (*how != PLUGINRUN_OK));
 	return text;
 }

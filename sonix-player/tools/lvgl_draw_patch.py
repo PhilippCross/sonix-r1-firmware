@@ -18,6 +18,10 @@ patching part of it (tools/lvgl_evdev_frames.py is the same idea).
              layer first, the way LVGL does it for screens. And while one screen
              slides in over another neither of them covers the area, so the whole
              of it was painted white first; the two together do cover it.
+  lv_obj_pos What changed on an object is handed to the player before it is noted for
+             repainting (lv_obj_repaint_cb, src/gui/shell/sx_frame.c): what of it lies
+             behind the status bar and the mini player nobody sees, and the two of
+             them were painted again with every step of whatever moved there.
   lv_image   A picture without holes was asked whether it covers an area, and
              the answer was always no: the object's own check had said so first,
              for want of a background. A cover that fills its place had the
@@ -42,6 +46,8 @@ LABEL_C = 'src/widgets/label/lv_label.c'
 TEXTAREA_H = 'src/widgets/textarea/lv_textarea_private.h'
 TEXTAREA_C = 'src/widgets/textarea/lv_textarea.c'
 REFR_C = 'src/core/lv_refr.c'
+OBJ_H = 'src/core/lv_obj_private.h'
+POS_C = 'src/core/lv_obj_pos.c'
 IMG_C = 'src/draw/sw/lv_draw_sw_img.c'
 IMAGE_C = 'src/widgets/image/lv_image.c'
 BIDI_C = 'src/misc/lv_bidi.c'
@@ -231,6 +237,28 @@ static void set_text_internal(lv_obj_t * obj, const char * text)
 static uint32_t get_max_row(''', '''static void refr_obj_and_children(lv_layer_t * layer, lv_obj_t * top_obj);
 static bool screens_cover(const lv_area_t * area);
 static uint32_t get_max_row('''),
+    # ---- what of a change is seen at all
+    (OBJ_H, 1, '''/**********************
+ * GLOBAL PROTOTYPES
+ **********************/
+''', '''/**********************
+ * GLOBAL PROTOTYPES
+ **********************/
+
+/* Sonix: asked of every area an object wants repainted, on the glass and not hidden.
+ * It may make the area smaller; false when nothing of it is seen. */
+extern bool (*lv_obj_repaint_cb)(const lv_obj_t * obj, lv_area_t * area);
+'''),
+    (POS_C, 1, '''static lv_result_t invalidate_area_core(const lv_obj_t * obj, lv_area_t * area_tmp)
+{
+    if(!lv_obj_area_is_visible(obj, area_tmp)) return LV_RESULT_INVALID;
+''', '''bool (*lv_obj_repaint_cb)(const lv_obj_t * obj, lv_area_t * area);
+
+static lv_result_t invalidate_area_core(const lv_obj_t * obj, lv_area_t * area_tmp)
+{
+    if(!lv_obj_area_is_visible(obj, area_tmp)) return LV_RESULT_INVALID;
+    if(lv_obj_repaint_cb && !lv_obj_repaint_cb(obj, area_tmp)) return LV_RESULT_INVALID;
+'''),
     # ---- a picture that fills its place covers it
     (IMAGE_C, 1, '''        if(img->bitmap_mask_src) {
             info->res = LV_COVER_RES_NOT_COVER;

@@ -4,26 +4,43 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "lvgl/src/misc/cache/instance/lv_image_cache.h"
 #include "pluginpage.h"
 #include "screenpage.h"
+#include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/icons.h"
+#include "src/gui/shell/switcher.h"
 #include "src/gui/streaming/spotifypage.h"
 #include "src/gui/streaming/streaming.h"
 #include "src/system/core/lang.h"
 #include "src/system/core/utils.h"
+#include "src/system/device/system.h"
+#include "src/system/streaming/podcastcache.h"
+#include "src/system/streaming/provider.h"
 #include "storepage.h"
 
 typedef struct {
 	bool taken, here, only_screen;
 	plugin_kind_t kind;
 	char id[PLUGIN_ID_SIZE], name[64], about[160];
+	int track_items;
+	plugin_track_item_t track[PLUGIN_TRACK_ITEMS];
 	uint8_t *bits;
 	lv_image_dsc_t tile, row;
 } shown_t;
 
 static shown_t shown[PLUGIN_SLOTS];
+
+// A file of its own on the card: not a stream and what is kept of one, not a piece of a
+// sheet, whose file is the others' as well.
+static bool track_on_card(const char *path) {
+	const char *root = storage_sd_root();
+	size_t length = root ? strlen(root) : 0;
+	struct stat st;
+	return path && length && !strncmp(path, root, length) && path[length] == '/' && !strstr(path, "?track=") && !strstr(path, "/.local/") && !podcastcache_is_episode(path) && !stream_provider_for_path(path) && !stat(path, &st) && S_ISREG(st.st_mode);
+}
 
 // The services whose pages the firmware has, and their tiles.
 static const struct {
@@ -62,6 +79,8 @@ static void read_all(void) {
 		snprintf(to->id, sizeof(to->id), "%s", plugin.id);
 		snprintf(to->name, sizeof(to->name), "%s", plugin.name);
 		snprintf(to->about, sizeof(to->about), "%s", plugin.about);
+		to->track_items = plugin.track_items;
+		memcpy(to->track, plugin.track, sizeof(to->track));
 		uint8_t bits[PLUGIN_ICON_BYTES];
 		bool has = plugins_icon(i, bits);
 		if (has && !to->bits)
@@ -134,6 +153,48 @@ void plugintile_open(int slot) {
 	}
 	else
 		storepage_open_plugin(shown[slot].id); // which says what is wrong
+}
+
+// ---------------------------------------------------------------------------
+// in the menu of a track
+// ---------------------------------------------------------------------------
+
+static char offered_for[512];
+static bool offered_in_player;
+
+static void offer_cb(void *user) {
+	int slot = (int)(intptr_t)user >> 8, at = (int)(intptr_t)user & 255;
+	const char *root = storage_sd_root();
+	if (!slot_ok(slot) || at >= shown[slot].track_items || !root || !track_on_card(offered_for))
+		return;
+	if (offered_in_player)
+		player_sheet_close(false);
+	pluginpage_open_at(shown[slot].id, shown[slot].name, shown[slot].track[at].open, offered_for + strlen(root) + 1);
+	switcher_set_player_return(offered_in_player ? pluginpage_screen() : NULL);
+}
+
+int plugintile_track_items(sx_sheet_item_t *items, int room, const char *path, bool album, bool player) {
+	static const struct {
+		const char *name;
+		const lv_image_dsc_t *icon;
+	} ICONS[] = {{"picture", &icon_files_image}, {"text", &icon_files_text}, {"music", &icon_files_music}, {"search", &icon_search}, {"download", &icon_download}};
+	if (!track_on_card(path))
+		return 0;
+	int n = 0;
+	snprintf(offered_for, sizeof(offered_for), "%s", path);
+	offered_in_player = player;
+	for (int i = 0; i < PLUGIN_SLOTS; i++)
+		for (int k = 0; slot_ok(i) && shown[i].here && shown[i].kind == PLUGIN_PAGES && k < shown[i].track_items && n < room; k++) {
+			const plugin_track_item_t *of = &shown[i].track[k];
+			if (album && !of->album)
+				continue;
+			const lv_image_dsc_t *icon = &icon_menu_plugins;
+			for (size_t j = 0; j < sizeof(ICONS) / sizeof(ICONS[0]); j++)
+				if (!strcmp(of->icon, ICONS[j].name))
+					icon = ICONS[j].icon;
+			items[n++] = (sx_sheet_item_t){of->title, icon, false, false, offer_cb, (void *)(intptr_t)(i << 8 | k)};
+		}
+	return n;
 }
 
 static void describe(int slot, char *text, size_t size) { snprintf(text, size, "%s", shown[slot].here ? shown[slot].about : tr("plugins_not_here")); }

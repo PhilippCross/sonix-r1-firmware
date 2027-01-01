@@ -19,7 +19,7 @@
 //
 // Around it: SONIX_PLUGIN (its folder, where it is run), SONIX_DATA (a folder of its
 // own that survives an update), SONIX_CARD, SONIX_LANG ("ru"), SONIX_VERSION,
-// SONIX_STATUS (what the server said to a fetch).
+// SONIX_STATUS (what the server said to a fetch), SONIX_NOW (the track that is loaded).
 
 typedef enum {
 	PLUGINRUN_OK,
@@ -33,14 +33,18 @@ typedef enum {
 // What runs is not wanted any more; the number the next page is asked for with.
 unsigned pluginrun_begin(void);
 
-// The page as the plugin wrote it, for free(); NULL otherwise. On a worker thread.
-char *pluginrun_page(const char *id, const char *open, const char *input, unsigned ticket, pluginrun_result_t *how);
+#define PLUGINRUN_SECS 20		// for a page
+#define PLUGINRUN_SECS_MOST 600 // for one that said it needs more: large files are written
+
+// The page as the plugin wrote it, for free(); NULL otherwise. On a worker thread. `now`
+// is the loaded track by its way from the root of the card, or "".
+char *pluginrun_page(const char *id, const char *open, const char *input, const char *now, int seconds, unsigned ticket, pluginrun_result_t *how);
 
 // What a plugin's program finds around it: `list` for execve(). `folder` is the one
 // plugins_program() gave.
 typedef struct {
-	char text[10][720];
-	char *list[12];
+	char text[11][720];
+	char *list[13];
 } pluginrun_env_t;
 bool pluginrun_env(const char *id, const char *folder, pluginrun_env_t *out);
 

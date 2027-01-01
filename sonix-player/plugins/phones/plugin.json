@@ -1,0 +1,18 @@
+{
+	"id": "phones",
+	"version": "1.0.0",
+	"kind": "pages",
+	"entry": "phones",
+	"screen": "phones",
+	"author": "Sonix rekkod-mod",
+	"needs": "1.6.0",
+	"name": {"en": "Headphones", "ru": "Наушники", "de": "Kopfhörer", "es": "Auriculares", "fr": "Casque", "it": "Cuffie", "nl": "Koptelefoon", "pl": "Słuchawki", "pt": "Fones", "cs": "Sluchátka", "zh": "耳机检测", "ja": "ヘッドホン"},
+	"about": {
+		"en": "Test sounds", "ru": "Проверка звука", "de": "Testtöne", "es": "Sonidos de prueba", "fr": "Sons de test", "it": "Suoni di prova",
+		"nl": "Testgeluiden", "pl": "Dźwięki testowe", "pt": "Sons de teste", "cs": "Zkušební zvuky", "zh": "测试音", "ja": "テスト音"
+	},
+	"text": {
+		"en": "Six sounds to check headphones and earphones with: whether left and right are in their places, whether one side is wired in reverse, which frequencies are heard, whether the bass rattles, whether both sides are equally loud, and noise to compare one pair with another.\n\nThe player's equaliser and effects do not act on these sounds: what is heard is the headphones themselves. Start quietly.",
+		"ru": "Шесть звуков для проверки наушников: на месте ли левый и правый, не перепутана ли полярность, какие частоты слышны, не дребезжит ли бас, одинаково ли громко звучат обе стороны, и шум, чтобы сравнивать одни наушники с другими.\n\nЭквалайзер и эффекты плеера на эти звуки не действуют: слышно сами наушники. Начинайте с тихой громкости."
+	}
+}

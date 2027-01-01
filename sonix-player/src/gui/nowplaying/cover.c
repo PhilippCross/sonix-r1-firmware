@@ -2022,8 +2022,7 @@ void cover_set_cache_dir(const char *sd_root) {
 // FNV-1a. The cache key has to change when the source does, so the file's size
 // and timestamp go into it: replacing a cover.jpg invalidates the thumbnail
 // without anybody having to clear the cache.
-static uint64_t thumb_hash(const char *path, int box, bool is_dir) {
-	struct stat st;
+static uint64_t thumb_hash_of(const char *path, int box, bool is_dir, const struct stat *st) {
 	uint64_t h = 1469598103934665603ULL;
 
 	// THUMB_WAV_EPOCH goes into the key of every folder and every .wav: both
@@ -2032,9 +2031,9 @@ static uint64_t thumb_hash(const char *path, int box, bool is_dir) {
 	const char *epoch = (is_dir || has_extension(path, ".wav")) ? THUMB_WAV_EPOCH : "";
 
 	char material[700];
-	if (stat(path, &st) == 0) {
+	if (st) {
 		snprintf(material, sizeof(material), "%s|%d|%c|%lld|%lld%s", path, box, is_dir ? 'd' : 'f',
-				 (long long)st.st_mtime, (long long)st.st_size, epoch);
+				 (long long)st->st_mtime, (long long)st->st_size, epoch);
 	} else {
 		snprintf(material, sizeof(material), "%s|%d|%c|?%s", path, box, is_dir ? 'd' : 'f', epoch);
 	}
@@ -2044,6 +2043,11 @@ static uint64_t thumb_hash(const char *path, int box, bool is_dir) {
 		h *= 1099511628211ULL;
 	}
 	return h;
+}
+
+static uint64_t thumb_hash(const char *path, int box, bool is_dir) {
+	struct stat st;
+	return thumb_hash_of(path, box, is_dir, stat(path, &st) == 0 ? &st : NULL);
 }
 
 // Builds the cache key. False means this size is not worth caching. Whether the
@@ -2213,6 +2217,28 @@ bool cover_thumb_load(const char *path, bool is_dir, int size, cover_image_t *ou
 	}
 
 	return built == COVER_BUILD_OK;
+}
+
+void cover_thumb_forget(const char *path) {
+	struct stat st;
+	if (stat(path, &st) != 0) {
+		return;
+	}
+	pthread_mutex_lock(&thumb_db_lock);
+	sqlite3_stmt *stmt = NULL;
+	if (thumb_db && sqlite3_prepare_v2(thumb_db, "DELETE FROM thumbs WHERE key = ?1", -1, &stmt, NULL) == SQLITE_OK) {
+		sqlite3_exec(thumb_db, "BEGIN", NULL, NULL, NULL);
+		for (int box = 1; box <= THUMB_DISK_MAX_SIZE; box++) { // whatever size a page asked for
+			char key[32];
+			snprintf(key, sizeof(key), "%016llx", (unsigned long long)thumb_hash_of(path, box, false, &st));
+			sqlite3_reset(stmt);
+			sqlite3_bind_text(stmt, 1, key, -1, SQLITE_TRANSIENT);
+			sqlite3_step(stmt);
+		}
+		sqlite3_exec(thumb_db, "COMMIT", NULL, NULL, NULL);
+	}
+	sqlite3_finalize(stmt);
+	pthread_mutex_unlock(&thumb_db_lock);
 }
 
 // ---------------------------------------------------------------------------

@@ -41,6 +41,17 @@
 
 typedef enum { PLUGIN_PAGES, PLUGIN_SERVICE } plugin_kind_t;
 
+// A line a plugin puts into the menu of a track on the card, or of an album: it opens the
+// plugin's page `open` with the track's path, by its way from the root of the card, as
+// what was typed.
+#define PLUGIN_TRACK_ITEMS 3
+typedef struct {
+	char title[64];
+	char open[32];
+	char icon[12]; // the name of one of the player's own (plugintile.c)
+	bool album;	   // in the menu of an album as well, with its first track
+} plugin_track_item_t;
+
 // What plugin.signed says, in the player's language where it is written in several.
 typedef struct {
 	char id[PLUGIN_ID_SIZE]; // a-z, 0-9 and "-"
@@ -55,6 +66,8 @@ typedef struct {
 	char screen[64]; // the one that is given the whole screen (pluginscreen.h), "" for none;
 					 // the same file as `entry`: it has no pages, the screen is all of it
 	bool listens;	 // it wants to know what was listened to (listenlog.h)
+	int track_items;
+	plugin_track_item_t track[PLUGIN_TRACK_ITEMS];
 	bool has_icon;
 	uint8_t icon[PLUGIN_ICON_BYTES];
 	int files;
@@ -82,6 +95,8 @@ typedef struct {
 	bool here;	  // on the card that is in the player
 	bool damaged; // its files are not the signed ones: it does not run
 	bool only_screen; // it has no pages: opened, it is given the screen
+	int track_items;
+	plugin_track_item_t track[PLUGIN_TRACK_ITEMS];
 } plugin_t;
 
 // The places as they were saved. Before the home screen is built.

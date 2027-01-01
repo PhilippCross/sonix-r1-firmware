@@ -156,6 +156,10 @@ void covertone_thumb_free(lv_image_dsc_t *dsc);
 // first one made. Any thread, returns at once.
 void covertone_request(int64_t album_id);
 
+// The same for an album whose tracks got another picture just now, inside them or beside
+// them, which nothing the index knows of them says.
+void covertone_look_again(int64_t album_id);
+
 // Keeps the worker off the card and the processor while the interface does
 // something smooth. Counted: every pause(true) needs its pause(false). A pause
 // left on by mistake lapses after 30 seconds, so a forgotten call costs a

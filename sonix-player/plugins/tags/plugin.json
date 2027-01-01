@@ -1,0 +1,39 @@
+{
+	"id": "tags",
+	"version": "1.0.0",
+	"kind": "pages",
+	"entry": "tags_page",
+	"author": "Sonix rekkod-mod",
+	"needs": "1.6.2",
+	"track": [
+		{
+			"open": "cover",
+			"icon": "picture",
+			"album": true,
+			"title": {
+				"en": "Find cover", "ru": "Найти обложку", "de": "Cover suchen", "es": "Buscar carátula", "fr": "Trouver la pochette", "it": "Trova copertina",
+				"nl": "Hoes zoeken", "pl": "Znajdź okładkę", "pt": "Buscar capa", "cs": "Najít obal", "zh": "查找封面", "ja": "ジャケットを探す"
+			}
+		},
+		{
+			"open": "edit",
+			"icon": "text",
+			"title": {
+				"en": "Edit tags", "ru": "Изменить теги", "de": "Tags bearbeiten", "es": "Editar etiquetas", "fr": "Modifier les tags", "it": "Modifica tag",
+				"nl": "Tags bewerken", "pl": "Edytuj tagi", "pt": "Editar tags", "cs": "Upravit tagy", "zh": "编辑标签", "ja": "タグを編集"
+			}
+		}
+	],
+	"name": {
+		"en": "Tags", "ru": "Теги", "de": "Tags", "es": "Etiquetas", "fr": "Tags", "it": "Tag",
+		"nl": "Tags", "pl": "Tagi", "pt": "Tags", "cs": "Tagy", "zh": "标签", "ja": "タグ"
+	},
+	"about": {
+		"en": "and covers", "ru": "и обложки", "de": "und Cover", "es": "y carátulas", "fr": "et pochettes", "it": "e copertine",
+		"nl": "en hoezen", "pl": "i okładki", "pt": "e capas", "cs": "a obaly", "zh": "与封面", "ja": "とジャケット"
+	},
+	"text": {
+		"en": "Finds a missing cover right from the track's menu and puts it into the album's folder or into the files. Edits titles, artists, albums, years, genres and numbers of one track or of a whole folder, fills them in from the internet or from the names of the files, repairs garbled Cyrillic. Finds all albums without covers. FLAC, MP3, M4A (AAC, ALAC), Ogg, Opus, APE, WavPack, WAV, AIFF, DSF.",
+		"ru": "Находит недостающую обложку прямо из меню трека и кладёт её в папку альбома или в сами файлы. Меняет названия, исполнителей, альбомы, годы, жанры и номера у одного трека или сразу у всей папки, заполняет их из интернета или из имён файлов, чинит кракозябры. Находит все альбомы без обложек. FLAC, MP3, M4A (AAC, ALAC), Ogg, Opus, APE, WavPack, WAV, AIFF, DSF."
+	}
+}

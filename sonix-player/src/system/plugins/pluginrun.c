@@ -26,10 +26,10 @@
 #define PAGE_MAX_BYTES (256 * 1024)
 #define OPEN_MAX_BYTES 640
 #define STATUS_AT 6 // in the environment: the one that changes from run to run
+#define NOW_AT 10	// and the one that only pages have
 #define FETCH_MAX_BYTES (512 * 1024)
 #define FETCH_TIMEOUT_SECS 15
 #define FETCHES 6 // a page may need more than one address
-#define PROGRAM_SECS 20
 #define PROGRAM_MEMORY (24 * 1024 * 1024)
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -72,7 +72,7 @@ static void close_fd(int *fd) {
 }
 
 // One run: `in` to its standard input, its standard output back.
-static char *run(char *const argv[], char *const env[], const char *folder, const char *in, size_t in_length, unsigned ticket, pluginrun_result_t *how) {
+static char *run(char *const argv[], char *const env[], const char *folder, const char *in, size_t in_length, int secs, unsigned ticket, pluginrun_result_t *how) {
 	int to[2] = {-1, -1}, from[2] = {-1, -1};
 	char *out = malloc(PAGE_MAX_BYTES + 1);
 	*how = PLUGINRUN_FAILED;
@@ -87,7 +87,7 @@ static char *run(char *const argv[], char *const env[], const char *folder, cons
 		logging_child_stdio();
 		setpgid(0, 0); // what it starts goes with it
 		signal(SIGPIPE, SIG_DFL);
-		struct rlimit memory = {PROGRAM_MEMORY, PROGRAM_MEMORY}, seconds = {PROGRAM_SECS, PROGRAM_SECS}, core = {0, 0};
+		struct rlimit memory = {PROGRAM_MEMORY, PROGRAM_MEMORY}, seconds = {(rlim_t)secs, (rlim_t)secs}, core = {0, 0};
 #ifndef __mips__
 		if (getenv("SONIX_PLUGIN_NO_LIMIT")) // the player's own programs in qemu, which wants more for itself
 			memory.rlim_cur = memory.rlim_max = RLIM_INFINITY;
@@ -112,7 +112,7 @@ static char *run(char *const argv[], char *const env[], const char *folder, cons
 		fcntl(from[0], F_SETFL, O_NONBLOCK);
 		if (!in_length)
 			close_fd(&to[1]);
-		long until = now_ms() + PROGRAM_SECS * 1000L;
+		long until = now_ms() + secs * 1000L;
 		while (!ended && !cancelled && now_ms() < until) {
 			struct pollfd on[2] = {{.fd = from[0], .events = POLLIN}, {.fd = to[1], .events = POLLOUT}};
 			int ready = poll(on, to[1] >= 0 ? 2 : 1, 100);
@@ -207,7 +207,7 @@ bool pluginrun_env(const char *id, const char *folder, pluginrun_env_t *out) {
 	return true;
 }
 
-char *pluginrun_page(const char *id, const char *open, const char *input, unsigned ticket, pluginrun_result_t *how) {
+char *pluginrun_page(const char *id, const char *open, const char *input, const char *now, int seconds, unsigned ticket, pluginrun_result_t *how) {
 	char path[700], folder[600];
 	*how = PLUGINRUN_NOT_HERE;
 	if (!plugins_program(id, path, sizeof(path), folder, sizeof(folder))) {
@@ -224,6 +224,16 @@ char *pluginrun_page(const char *id, const char *open, const char *input, unsign
 		return NULL;
 	}
 	status = env->text[STATUS_AT];
+	int last = 0;
+	while (env->list[last])
+		last++;
+	snprintf(env->text[NOW_AT], sizeof(env->text[0]), "SONIX_NOW=%s", now);
+	env->list[last] = env->text[NOW_AT];
+	env->list[last + 1] = NULL;
+	if (seconds < PLUGINRUN_SECS)
+		seconds = PLUGINRUN_SECS;
+	if (seconds > PLUGINRUN_SECS_MOST)
+		seconds = PLUGINRUN_SECS_MOST;
 
 	char *body = NULL, *page = NULL;
 	size_t body_length = 0;
@@ -233,7 +243,7 @@ char *pluginrun_page(const char *id, const char *open, const char *input, unsign
 		page = NULL;
 		pthread_mutex_lock(&running_lock);
 		if (current(ticket))
-			page = run(argv, env->list, folder, body, body_length, ticket, how);
+			page = run(argv, env->list, folder, body, body_length, seconds, ticket, how);
 		pthread_mutex_unlock(&running_lock);
 		free(body);
 		body = NULL;

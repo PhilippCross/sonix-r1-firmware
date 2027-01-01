@@ -6,6 +6,7 @@
 #include "lvgl/lvgl.h"
 #include "src/gui/shell/gridpage.h"
 #include "src/gui/shell/main_menu.h"
+#include "src/gui/shell/sx_sheet.h"
 #include "src/system/plugins/plugins.h"
 
 // A plugin as the interface shows it: its name, its picture and what a tap on it
@@ -28,6 +29,12 @@ int plugintile_at(home_item_t item); // and whose a tile is, -1: nobody's
 bool plugintile_entry(int slot, grid_entry_t *out);
 
 void plugintile_open(int slot);
+
+// What the plugins on the card have for a track, as lines of its menu, or, `album`, for
+// the album whose first track it is. `path` is copied; only a file of its own on the
+// card gets any. `player`: the menu is the player's, which is where going back leads
+// then. Returns how many lines went in.
+int plugintile_track_items(sx_sheet_item_t *items, int room, const char *path, bool album, bool player);
 
 // The texts of the plugins are read again, in the other language.
 void plugintile_language_changed(void);

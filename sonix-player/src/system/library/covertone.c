@@ -128,12 +128,13 @@ static bool io_allowed; // io_lock: the files may be opened
 static char covers_dir[512]; // io_lock
 
 // The tones, by album id: open addressing, linear probing, at most half full.
-// Sixteen bytes an album.
+// Twenty-four bytes an album.
 typedef struct {
 	int64_t id; // 0 is an empty place
 	uint16_t hue;
 	uint8_t chroma, light, kind, thumbs;
 	int32_t slot;
+	bool doubted; // its files got another picture: nothing here is said until they are looked at
 } entry_t;
 
 static entry_t *table;
@@ -333,6 +334,7 @@ static void table_put_locked(const library_cover_brief_t *row) {
 			i = (i + 1) & (table_cap - 1);
 		}
 		e = &table[i];
+		e->doubted = false;
 		table_count++;
 	} else if (e->slot != row->slot) {
 		slot_mark_locked(e->slot, false);
@@ -808,8 +810,9 @@ static bool make_album(const library_cover_album_t *a, unsigned want, bool heavy
 		return true;
 	}
 	// Thumbnails alone keep the tone they have; with no tone in memory to
-	// keep, it is made again with them.
-	if (!kept.id) {
+	// keep, it is made again with them. So it is when what is kept says there
+	// was no picture.
+	if (!kept.id || !has_picture(kept.kind)) {
 		want |= WANT_TONE;
 	}
 
@@ -1214,7 +1217,7 @@ bool covertone_for_album(int64_t album_id, float *hue_deg, float *chroma, float 
 	entry_t *e = table_find_locked(album_id);
 	entry_t copy = e ? *e : (entry_t){0};
 	pthread_mutex_unlock(&state_lock);
-	if (!copy.id) {
+	if (!copy.id || copy.doubted) {
 		return false;
 	}
 	if (hue_deg) {
@@ -1287,7 +1290,7 @@ static int thumb_bit(int size) { return size == COVERTONE_THUMB_SMALL ? LIBRARY_
 static int32_t thumb_slot(int64_t id, int size) {
 	pthread_mutex_lock(&state_lock);
 	entry_t *e = table_find_locked(id);
-	int32_t slot = e && (e->thumbs & thumb_bit(size)) ? e->slot : -1;
+	int32_t slot = e && !e->doubted && (e->thumbs & thumb_bit(size)) ? e->slot : -1;
 	pthread_mutex_unlock(&state_lock);
 	return slot;
 }
@@ -1451,10 +1454,8 @@ void covertone_thumb_cancel(uint32_t ticket) {
 	pthread_mutex_unlock(&state_lock);
 }
 
-void covertone_request(int64_t album_id) {
-	if (album_id <= 0) {
-		return;
-	}
+// A request below zero is of covertone_look_again(): the files are looked at as well.
+static void request_put(int64_t album_id) {
 	pthread_mutex_lock(&state_lock);
 	// To the front, once.
 	int at = request_count < REQUEST_MAX ? request_count : REQUEST_MAX - 1;
@@ -1473,6 +1474,25 @@ void covertone_request(int64_t album_id) {
 	pthread_mutex_unlock(&state_lock);
 }
 
+void covertone_request(int64_t album_id) {
+	if (album_id > 0) {
+		request_put(album_id);
+	}
+}
+
+void covertone_look_again(int64_t album_id) {
+	if (album_id <= 0) {
+		return;
+	}
+	pthread_mutex_lock(&state_lock);
+	entry_t *e = table_find_locked(album_id);
+	if (e) {
+		e->doubted = true;
+	}
+	pthread_mutex_unlock(&state_lock);
+	request_put(-album_id);
+}
+
 // ---------------------------------------------------------------------------
 // The worker
 // ---------------------------------------------------------------------------
@@ -1486,13 +1506,13 @@ typedef enum {
 } job_t;
 
 // One album by id, whatever it lacks. For a request and a ticket.
-static void make_by_id(int64_t id, unsigned extra, stats_t *stats) {
+static void make_by_id(int64_t id, unsigned extra, bool check_files, stats_t *stats) {
 	library_cover_album_t *a = malloc(sizeof(*a));
 	if (!a) {
 		return;
 	}
 	if (library_covers_album(id, COVERTONE_VERSION, a)) {
-		unsigned want = wanted_for(a, false) | extra;
+		unsigned want = wanted_for(a, check_files) | extra;
 		if (want) {
 			pthread_mutex_lock(&job_lock);
 			make_album(a, want, true, stats);
@@ -1500,6 +1520,22 @@ static void make_by_id(int64_t id, unsigned extra, stats_t *stats) {
 		}
 	}
 	free(a);
+	if (check_files) {
+		pthread_mutex_lock(&state_lock);
+		entry_t *e = table_find_locked(id);
+		if (e) {
+			e->doubted = false;
+		}
+		pthread_mutex_unlock(&state_lock);
+	}
+}
+
+static bool is_doubted(int64_t id) {
+	pthread_mutex_lock(&state_lock);
+	entry_t *e = table_find_locked(id);
+	bool doubted = e && e->doubted;
+	pthread_mutex_unlock(&state_lock);
+	return doubted;
 }
 
 static void run_ticket(ticket_t *t_in) {
@@ -1515,7 +1551,7 @@ static void run_ticket(ticket_t *t_in) {
 		if (!ok) {
 			// Not made yet, or lost: made now, then read.
 			stats_t stats = {0};
-			make_by_id(id, size == COVERTONE_THUMB_LARGE ? WANT_LARGE : WANT_SMALL, &stats);
+			make_by_id(id, size == COVERTONE_THUMB_LARGE ? WANT_LARGE : WANT_SMALL, is_doubted(id), &stats);
 			slot = thumb_slot(id, size);
 			ok = slot >= 0 && pack_read(size, slot, id, px);
 		}
@@ -1718,7 +1754,7 @@ static void *worker_main(void *arg) {
 			break;
 		case JOB_REQUEST:
 			thread_set_background_level(power_screen_is_on());
-			make_by_id(request, 0, &stats);
+			make_by_id(request < 0 ? -request : request, 0, request < 0, &stats);
 			break;
 		case JOB_FILL:
 			if (!was_filling) {

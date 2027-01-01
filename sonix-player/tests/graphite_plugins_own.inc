@@ -12,6 +12,10 @@
 //             buttons are shown by hand. How pads are read is tests/gamepad_test.c.
 //   listening what the player remembered before there was a log; a track listened to and
 //             the line it leaves; two years of listening (tests/listens.py) on its pages.
+//   tags      an album without a cover (tests/untagged.py): "Find cover" in the player's menu
+//             while the plugin is not there, and with it; the player, the album and the
+//             folder show the new cover; one track's tags, an album's from the catalogues
+//             (tools/covers_mock.py), and all albums without covers.
 //   metronome the tile it had; a track that goes on until the metronome sounds; the tempo
 //             tapped, held, pulled and by the keys; heard behind the power menu, silent
 //             when a track is resumed.
@@ -1327,12 +1331,354 @@ static bool po_video(int step) {
 	}
 }
 
+#define TG_FOLDER "New music/Северный мост - Ночной экспресс"
+
+static void tg_menu(const char *text) { // the player's, with this in it
+	trackmenu_open(NULL);
+	lv_obj_update_layout(lv_layer_top());
+	if (!dt_label(lv_layer_top(), text))
+		printf("plugins: no \"%s\" in the menu\n", text);
+	assert(dt_label(lv_layer_top(), text));
+}
+
+static lv_obj_t *tg_find(lv_obj_t *root, const char *text, int *skip) { // what a text is pressed by
+	if (lv_obj_is_hidden(root))
+		return NULL;
+	if (lv_obj_check_type(root, &lv_label_class) && !strcmp(lv_label_get_text(root), text) && (*skip)-- == 0) {
+		lv_obj_t *at = root;
+		while (at && !lv_obj_is_clickable(at))
+			at = lv_obj_get_parent(at);
+		return at;
+	}
+	for (uint32_t i = 0; i < lv_obj_get_child_count(root); i++) {
+		lv_obj_t *found = tg_find(lv_obj_get_child(root, (int)i), text, skip);
+		if (found)
+			return found;
+	}
+	return NULL;
+}
+
+static void tg_press(const char *text, int skip) {
+	lv_obj_t *at = tg_find(lv_screen_active(), text, &skip);
+	if (!at || at == lv_screen_active())
+		printf("plugins: nothing to press with \"%s\"\n", text);
+	assert(at && at != lv_screen_active());
+	lv_obj_send_event(at, LV_EVENT_CLICKED, NULL);
+}
+
+static bool po_tags(int step) {
+	static uint32_t cover;
+	char path[900];
+	device_state_t state;
+	device_state_get(&state);
+	snprintf(path, sizeof(path), "%s/" TG_FOLDER "/02 Ночной экспресс.flac", getenv("SONIX_SD_ROOT"));
+	switch (step) {
+	case 0:
+		player_play_file(path);
+		player_sheet_open(false);
+		return true;
+	case 1:
+		PO_WAIT(player_cover_missing());
+		PO_TICKS(4);
+		capture("own-tags-player-before");
+		tg_menu(tr("np_find_cover"));
+		return true;
+	case 2:
+		PO_TICKS(3);
+		capture("own-tags-menu-without");
+		dt_press(tr("np_find_cover"));
+		return true;
+	case 3: // what finds one is offered
+		PO_WAIT(pg_shown(tr("plugins_install")));
+		capture("own-tags-about");
+		pg_click(tr("plugins_install"));
+		return true;
+	case 4:
+		PO_WAIT(pluginstore_state() == PLUGINSTORE_IDLE && plugins_known("tags"));
+		sx_toast_dismiss();
+		if (!po_tile_fits("tags", "Теги", "и обложки"))
+			return false;
+		player_sheet_open(false);
+		return true;
+	case 5:
+		PO_TICKS(3);
+		tg_menu("Изменить теги");
+		return true;
+	case 6:
+		PO_TICKS(3);
+		capture("own-tags-menu");
+		cover = player_cover_generation();
+		dt_press("Найти обложку");
+		return true;
+	case 7:
+		PO_WAIT(pg_shown("Ночной экспресс (Ремастер 2012)"));
+		PO_TICKS(6); // and their pictures
+		capture("own-tags-found");
+		tg_press("Ночной экспресс", 1);
+		return true;
+	case 8:
+		PO_WAIT(pg_shown("Всему альбому"));
+		PO_TICKS(4);
+		capture("own-tags-cover");
+		tg_press("Всему альбому", 0);
+		return true;
+	case 9: // the player again, with the cover
+		PO_WAIT(player_sheet_is_open() && !player_cover_missing() && player_cover_image() && player_cover_generation() != cover);
+		assert(po_file(TG_FOLDER "/cover.jpg") && !strcmp(state.current_file, path));
+		capture("own-tags-set");
+		return true;
+	case 10:
+		PO_TICKS(8);
+		capture("own-tags-player-after");
+		tg_menu("Изменить теги");
+		dt_press("Изменить теги");
+		return true;
+	case 11:
+		PO_WAIT(pg_shown("02 Ночной экспресс.flac"));
+		PO_TICKS(3);
+		capture("own-tags-file");
+		tg_press("Жанр", 0);
+		return true;
+	case 12:
+		PO_WAIT(find_field(lv_screen_active()) && keyboard_shown_on(lv_screen_active()));
+		lv_textarea_set_text(find_field(lv_screen_active()), "Рок");
+		PO_TICKS(3);
+		capture("own-tags-edit");
+		lv_obj_send_event(lv_obj_get_parent(find_visible_image(lv_screen_active(), &icon_check)), LV_EVENT_CLICKED, NULL);
+		return true;
+	case 13:
+		PO_WAIT(pg_shown("Сохранить") && pg_shown("Рок"));
+		PO_TICKS(2);
+		capture("own-tags-changed");
+		tg_press("Сохранить", 0);
+		return true;
+	case 14: // written, and the loaded track knows
+		PO_WAIT(!pg_shown("Сохранить") && !strcmp(state.metadata.genre, "Рок"));
+		assert(!strcmp(state.metadata.title, "Ночной экспресс") && !strcmp(state.current_file, path));
+		PO_TICKS(3);
+		capture("own-tags-saved");
+		assert(player_sheet_is_open()); // where the page was asked for
+		player_sheet_close(false);
+		switch_screen_return_to(main_menu_screen);
+		return true;
+	case 15:
+		PO_WAIT(!player_sheet_is_open());
+		PO_TICKS(3);
+		plugintile_open(plugins_slot("tags"));
+		return true;
+	case 16:
+		PO_WAIT(pg_shown("Альбомы без обложек"));
+		PO_TICKS(3);
+		capture("own-tags-first");
+		tg_press("Альбомы без обложек", 0);
+		return true;
+	case 17: // all of the card, and what can be found by itself
+		PO_WAIT(pg_shown("Найти все сразу") && pg_shown("Lanterns"));
+		assert(!pg_shown("Ночной экспресс"));
+		PO_TICKS(3);
+		capture("own-tags-bare");
+		assert(!po_file("New music/Old Wave/Lanterns (1994)/cover.jpg"));
+		tg_press("Найти все сразу", 0);
+		return true;
+	case 18:
+		PO_WAIT(pg_shown("Сами не нашлись"));
+		assert(po_file("New music/Old Wave/Lanterns (1994)/cover.jpg") && !pg_shown("Lanterns") && !pg_shown("Найти все сразу"));
+		PO_TICKS(3);
+		capture("own-tags-all-found");
+		back_btn_cb(NULL);
+		return true;
+	case 19:
+		PO_WAIT(pg_shown("Папки и треки"));
+		tg_press("Папки и треки", 0);
+		return true;
+	case 20:
+		PO_WAIT(pg_shown("New music"));
+		tg_press("New music", 0);
+		return true;
+	case 21:
+		PO_WAIT(pg_shown("Разное"));
+		tg_press("Разное", 0);
+		return true;
+	case 22: // the letters that were taken for others are right again
+		PO_WAIT(pg_shown("Для всех треков папки"));
+		PO_TICKS(3);
+		capture("own-tags-folder");
+		po_scroll(640);
+		return true;
+	case 23:
+		PO_TICKS(3);
+		capture("own-tags-folder-2");
+		tg_press("Исправить буквы", 0);
+		return true;
+	case 24:
+		PO_WAIT(!pg_shown("Исправить буквы") && pg_shown("Паруса"));
+		PO_TICKS(3);
+		po_scroll(2000);
+		capture("own-tags-letters");
+		tg_press("Тихая река - Берег", 0);
+		return true;
+	case 25:
+		PO_WAIT(pg_shown("Тихая река - Берег.mp3"));
+		tg_press("Из интернета", 0);
+		return true;
+	case 26:
+		PO_WAIT(pg_shown("Который из них?"));
+		PO_TICKS(3);
+		capture("own-tags-song");
+		tg_press("Берег", 0);
+		return true;
+	case 27:
+		PO_WAIT(pg_shown("Сохранить") && pg_shown("2004"));
+		PO_TICKS(3);
+		capture("own-tags-song-taken");
+		tg_press("Сохранить", 0);
+		return true;
+	case 28: { // and the library knows it by what it is
+		snprintf(path, sizeof(path), "%s/New music/Разное/Тихая река - Берег.mp3", getenv("SONIX_SD_ROOT"));
+		char album[600] = "";
+		PO_WAIT(!pg_shown("Сохранить") && library_track_album(path, album, sizeof(album)) && !strcmp(album, "Берег"));
+		return true;
+	}
+	default:
+		return false;
+	}
+}
+
+static int po_again = -1; // a step is to come once more
+static bool po_back_to(int step) { return po_again = step, true; }
+
+// The check of headphones: each of the six, by the arrows, the buttons and the slider.
+#define PH_BOTTOM (panel - 68)
+#define PH_CONTROL (panel - 164)
+static bool po_phones(int step) {
+	static uint32_t was;
+	static int of, language = -1;
+	static const char *const LANGUAGES[] = {"Russian", "Deutsch", "English", "Español", "Français", "Italiano", "Nederlands", "Polski", "Português BR", "Čeština", "Chinese", "Japanese"};
+	char name[40];
+	const int panel = lv_display_get_vertical_resolution(NULL);
+	switch (step) {
+	case 0:
+		po_scroll_to("Наушники");
+		pg_click("Наушники");
+		return true;
+	case 1:
+		capture("own-phones-about");
+		pg_click(tr("plugins_install"));
+		return true;
+	case 2:
+		PO_WAIT(pluginstore_state() == PLUGINSTORE_IDLE);
+		assert(plugins_known("phones"));
+		sx_toast_dismiss();
+		audio_play(getenv("SONIX_UI_TEST_TRACK"));
+		switch_screen_return_to(main_menu_screen);
+		return true;
+	case 3:
+		PO_TICKS(3);
+		plugintile_open(plugins_slot("phones"));
+		return true;
+	case 4: // silent until it is asked for a sound
+		PO_WAIT(screenpage_is_open() && pluginscreen_running());
+		PO_TICKS(4);
+		assert(audio_get_status() == AUDIO_STATUS_PLAYING && !pluginscreen_sounds() && !pluginscreen_awake());
+		of = 0;
+		return true;
+	case 5:
+		PO_TICKS(3);
+		snprintf(name, sizeof(name), "own-phones-%d", of + 1);
+		capture(name);
+		was = po_picture();
+		po_tap(240, PH_BOTTOM);
+		return true;
+	case 6:
+		PO_WAIT(pluginscreen_sounds() && pluginscreen_awake());
+		assert(audio_get_status() == AUDIO_STATUS_PAUSED);
+		PO_TICKS(8);
+		assert(po_picture() != was);
+		snprintf(name, sizeof(name), "own-phones-%d-on", of + 1);
+		capture(name);
+		if (of == 0 || of == 1)
+			po_tap(of ? 350 : 240, PH_CONTROL); // the right one; against each other
+		else if (of < 5) {
+			input(300, PH_CONTROL, true);
+			input(340, PH_CONTROL, true);
+		}
+		return true;
+	case 7:
+		PO_TICKS(6);
+		snprintf(name, sizeof(name), "own-phones-%d-chosen", of + 1);
+		capture(name);
+		assert(pluginscreen_sounds());
+		if (of > 1 && of < 5)
+			input(340, PH_CONTROL, false);
+		return true;
+	case 8: // the next one is silent again
+		PO_TICKS(3);
+		po_tap(360, PH_BOTTOM);
+		return true;
+	case 9:
+		PO_WAIT(!pluginscreen_awake());
+		PO_TICKS(2);
+		if (++of < 6)
+			return po_back_to(5);
+		gui_notify_key(GUI_KEY_NEXT); // and round: the first is there
+		gui_notify_key(GUI_KEY_PLAY_PAUSE);
+		return true;
+	case 10:
+		PO_WAIT(pluginscreen_sounds());
+		audio_resume(); // whoever plays something else has the sound
+		return true;
+	case 11:
+		PO_WAIT(!pluginscreen_sounds() && !pluginscreen_awake());
+		PO_TICKS(6);
+		assert(audio_get_status() == AUDIO_STATUS_PLAYING);
+		capture("own-phones-gave-way");
+		po_tap(46, 46);
+		return true;
+	case 12:
+		PO_WAIT(!pluginscreen_running() && lv_screen_active() == main_menu_screen);
+		assert(!pluginscreen_sounds() && po_file(".local/plugin-data/phones/settings") && !pg_toast(tr("plugins_screen_failed")));
+		if (!getenv("SONIX_UI_TEST_WORDS"))
+			return po_back_to(17);
+		return true;
+	case 13: // in every language, with the largest letters
+		if (++language == (int)(sizeof(LANGUAGES) / sizeof(LANGUAGES[0])))
+			return po_back_to(17);
+		fonts_set_text_size(FONTS_TEXT_COUNT - 1);
+		fonts_set_language(LANGUAGES[language]);
+		lang_set(LANGUAGES[language]);
+		fonts_refit();
+		plugintile_open(plugins_slot("phones"));
+		of = 0;
+		return true;
+	case 14:
+		PO_WAIT(screenpage_is_open() && pluginscreen_running());
+		PO_TICKS(of ? 3 : 8);
+		snprintf(name, sizeof(name), "own-phones-words-%02d-%d", language, of);
+		capture(name);
+		po_tap(360, PH_BOTTOM);
+		if (++of < 6)
+			return po_back_to(14);
+		return true;
+	case 15:
+		PO_TICKS(3);
+		po_tap(46, 46);
+		return true;
+	case 16:
+		PO_WAIT(!pluginscreen_running() && lv_screen_active() == main_menu_screen);
+		return po_back_to(13);
+	case 17:
+		return true;
+	default:
+		return false;
+	}
+}
+
 static void plugins_own_states(lv_timer_t *timer) {
 	static const struct {
 		const char *id;
 		bool (*run)(int step);
 		int steps;
-	} PLUGIN[] = {{"gameboy", po_gameboy, 41}, {"nes", po_nes, 25}, {"megadrive", po_megadrive, 25}, {"snes", po_snes, 25}, {"gamepad", po_gamepad, 27}, {"listening", po_listening, 33}, {"metronome", po_metronome, 25}, {"video", po_video, 43}};
+	} PLUGIN[] = {{"gameboy", po_gameboy, 41}, {"nes", po_nes, 25}, {"megadrive", po_megadrive, 25}, {"snes", po_snes, 25}, {"gamepad", po_gamepad, 27}, {"listening", po_listening, 33}, {"tags", po_tags, 29}, {"metronome", po_metronome, 25}, {"phones", po_phones, 18}, {"video", po_video, 43}};
 	static int start, step;
 	static size_t at;
 	const char *only = getenv("SONIX_UI_TEST_PLUGINS_OWN");
@@ -1362,7 +1708,8 @@ static void plugins_own_states(lv_timer_t *timer) {
 		capture("own-store");
 	}
 	if (PLUGIN[at].run(step))
-		step++;
+		step = po_again >= 0 ? po_again : step + 1;
+	po_again = -1;
 	if (step == PLUGIN[at].steps) {
 		at = strcmp(only, "1") ? sizeof(PLUGIN) / sizeof(PLUGIN[0]) : at + 1;
 		step = 0;

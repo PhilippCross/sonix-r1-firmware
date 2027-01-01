@@ -1274,6 +1274,14 @@ void browser_file_deleted(const char *path) {
 	pending_scroll = at;
 }
 
+void browser_covers_changed(void) {
+	if (!file_list)
+		return;
+	for (int i = 0; i < ROW_POOL; i++)
+		row_drop_thumb(&rows[i]);
+	lv_timer_resume(thumb_timer);
+}
+
 // Whether the chevron/swipe would walk up a folder rather than leave the
 // page. The swipe-back drag asks, because "up a folder" has no ready-made
 // previous page to show underneath.

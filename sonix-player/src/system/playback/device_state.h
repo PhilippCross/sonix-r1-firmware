@@ -335,5 +335,7 @@ void device_state_remember_restored(const char *path, double position);
 unsigned device_state_metadata_revision(void);
 bool device_state_refresh_metadata(const char *path);
 void device_state_note_metadata_available(const char *path);
+// The loaded file's own tags were changed: read again. False when it is not the one loaded.
+bool device_state_reread_metadata(const char *path);
 
 #endif // DEVICE_STATE_H

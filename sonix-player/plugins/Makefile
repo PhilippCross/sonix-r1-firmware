@@ -68,9 +68,17 @@ snes_play_SRC := snes/play.c console/console.c console/settings.c console/pictur
 listening_FILES := listening_page
 listening_page_SRC := listening/page.c listening/data.c listening/words.c sdk/common.c
 
+# --- tags and covers
+tags_FILES := tags_page
+tags_page_SRC := $(addprefix tags/,page.c found.c work.c names.c file.c bytes.c text.c id3.c xiph.c mp4.c ape.c) $(ROOT)/src/system/core/json.c sdk/common.c
+
 # --- the metronome
 metronome_FILES := metronome
 metronome_SRC := metronome/main.c metronome/click.c $(SDK)
+
+# --- the check of headphones
+phones_FILES := phones
+phones_SRC := phones/main.c phones/tone.c $(SDK)
 
 # --- films; ffmpeg's part for the player is built by video/ffmpeg.sh
 FF_LIBS := libavformat libavcodec libswresample libavutil
@@ -82,11 +90,11 @@ video_play_SRC := video/play.c video/film.c video/paint.c video/subs.c video/not
 video_play_host_LIBS := $(shell pkg-config --libs $(FF_LIBS) 2>/dev/null)
 video_play_device_LIBS := $(FF_LIBS:lib%=$(FFMPEG)/lib/lib%.a) -lm
 
-PLUGINS := gameboy nes megadrive snes listening metronome video
+PLUGINS := gameboy nes megadrive snes listening tags metronome phones video
 # Films need a library that is not kept here; without it there are the others.
 PLUGINS_host := $(if $(video_play_host_LIBS),$(PLUGINS),$(filter-out video,$(PLUGINS)))
 PLUGINS_device := $(if $(wildcard $(FFMPEG)/lib/libavcodec.a),$(PLUGINS),$(filter-out video,$(PLUGINS)))
-PROGRAMS := video_page video_play metronome gameboy_page gameboy_play nes_page nes_play megadrive_page megadrive_play snes_page snes_play listening_page
+PROGRAMS := video_page video_play metronome phones gameboy_page gameboy_play nes_page nes_play megadrive_page megadrive_play snes_page snes_play listening_page tags_page
 
 # The consoles without a player, for many games at once: tests/console_probe.c.
 CONSOLES := gameboy nes megadrive snes

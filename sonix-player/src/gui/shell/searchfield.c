@@ -18,7 +18,7 @@
 #define KEYS_HEIGHT 316
 
 typedef struct {
-	lv_obj_t *clear;
+	lv_obj_t *clear, *glyph;
 	keyboard_t *keyboard;
 	void (*on_clear)(void);
 } searchfield_t;
@@ -93,7 +93,7 @@ lv_obj_t *searchfield_create(lv_obj_t *screen, gui_config_t *cfg, const char *hi
 	lv_obj_add_event_cb(field, changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 	keyboard_style_caret(field);
 
-	lv_obj_t *glyph = lv_image_create(screen);
+	lv_obj_t *glyph = part->glyph = lv_image_create(screen);
 	lv_image_set_src(glyph, sx_glyph_sized(&icon_search, GLYPH_SIZE));
 	lv_obj_add_style(glyph, &sx_style_icon2, 0);
 	lv_obj_align(glyph, LV_ALIGN_TOP_LEFT, SX_BODY_PAD_L + 18, top + (SEARCHFIELD_HEIGHT - GLYPH_SIZE) / 2);
@@ -127,11 +127,16 @@ void searchfield_set_hint(lv_obj_t *field, const char *hint) {
 
 void searchfield_on_clear(lv_obj_t *field, void (*clear)(void)) { part_of(field)->on_clear = clear; }
 
-keyboard_t *searchfield_keyboard(lv_obj_t *field, lv_event_cb_t on_accept) {
-	searchfield_t *part = part_of(field);
-	lv_obj_t *screen = lv_obj_get_parent(field);
-	part->keyboard = keyboard_create(screen, lv_display_get_horizontal_resolution(lv_display_get_default()), KEYS_HEIGHT, field, &icon_search, NULL, on_accept, NULL);
-	return part->keyboard;
+static keyboard_t *keys(lv_obj_t *field, const lv_image_dsc_t *accept, lv_event_cb_t on_accept) {
+	return part_of(field)->keyboard = keyboard_create(lv_obj_get_parent(field), lv_display_get_horizontal_resolution(lv_display_get_default()), KEYS_HEIGHT, field, accept, NULL, on_accept, NULL);
+}
+
+keyboard_t *searchfield_keyboard(lv_obj_t *field, lv_event_cb_t on_accept) { return keys(field, &icon_search, on_accept); }
+
+keyboard_t *searchfield_value(lv_obj_t *field, lv_event_cb_t on_accept) {
+	lv_obj_set_hidden(part_of(field)->glyph, true);
+	lv_obj_set_style_pad_left(field, 24, 0);
+	return keys(field, &icon_check, on_accept);
 }
 
 void searchfield_begin(lv_obj_t *field) {

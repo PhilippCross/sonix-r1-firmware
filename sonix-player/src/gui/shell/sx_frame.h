@@ -87,6 +87,10 @@ bool sx_frame_idle(void);
 // and applies the automatic treatment above.
 void sx_frame_page_shown(lv_obj_t *screen);
 
+// `bar` lies over the pages from side to side (the status bar, the mini player). While
+// it is up and opaque, what a page changes behind it is not repainted, nor is the bar.
+void sx_frame_solid_bar(lv_obj_t *bar);
+
 // For sx_mini.c: whether the mini player is up changed.
 void sx_frame_slot_changed(void);
 

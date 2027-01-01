@@ -3272,6 +3272,8 @@ static void cover_look_again(void) {
 // refresh_cover() zeroes both before the buffers are freed.
 const lv_image_dsc_t *player_cover_image(void) { return current_cover.pixels ? &current_cover.dsc : NULL; }
 
+bool player_cover_missing(void) { return !cover_request_outstanding && cover_id_state == COVER_ID_IDLE && (!current_cover.pixels || current_cover.stand_in); }
+
 uint32_t player_cover_generation(void) { return current_cover.display_generation; }
 uint32_t player_backdrop_generation(void) { return current_backdrop.display_generation; }
 
@@ -5665,6 +5667,13 @@ void player_mini_mode_changed(void) {
 		np_mini_from_cover();
 		np_mini_thumb_refresh();
 	}
+}
+
+void player_file_changed(void) {
+	np_thumb240_drop();
+	player_mini_mode_changed();
+	player_refresh_now_playing();
+	update_progress(); // it is the same track, and where it was
 }
 
 static void np_thumb240_drop(void) {

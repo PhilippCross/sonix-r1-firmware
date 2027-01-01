@@ -62,6 +62,16 @@ static void read_current_metadata(void) {
 	stream_provider_fill_metadata(current_metadata_file, &current_metadata);
 }
 
+bool device_state_reread_metadata(const char *path) {
+	if (!path || !current_metadata_file[0] || strcmp(path, current_metadata_file) != 0) {
+		return false;
+	}
+	read_current_metadata();
+	playhistory_metadata(path, current_metadata.title, metadata_shown_artist(&current_metadata));
+	metadata_revision++;
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // "Remember track": where playback was, kept across a power cycle
 //

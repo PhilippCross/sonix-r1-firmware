@@ -26,6 +26,9 @@ void browser_refresh(void);
 // was scrolled to.
 void browser_file_deleted(const char *path);
 
+// Files have been given another cover: the rows load theirs again.
+void browser_covers_changed(void);
+
 // Goes up one directory. Returns false when already at the SD card root, which
 // is the caller's cue to leave the browser entirely (see back_btn_cb): the
 // floating chevron is the only way back, there is no ".." row in the list.

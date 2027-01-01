@@ -109,6 +109,8 @@ static void refresh_plugin(void) {
 	if (entry && what != DO_OPEN)
 		units_bytes(size, sizeof(size), entry->size);
 	snprintf(line, sizeof(line), "%s%s%s", size, size[0] && author[0] ? " \xC2\xB7 " : "", author);
+	if (!entry && !have)
+		line_add(line, sizeof(line), pluginstore_state() == PLUGINSTORE_LOADING ? tr("loading") : tr(result_tag(said) ? result_tag(said) : "plugins_no_catalog"));
 	if (what == DO_CANCEL) {
 		char got[32];
 		units_bytes(got, sizeof(got), (long long)entry->size * pluginstore_percent() / 100);
@@ -149,6 +151,7 @@ static void refresh_plugin(void) {
 }
 
 static void start_poll(void) { lv_timer_resume(poll_timer); }
+static void look(void);
 
 static void button_cb(lv_event_t *e) {
 	(void)e;
@@ -265,6 +268,9 @@ void storepage_open_plugin(const char *id) {
 	refresh_plugin();
 	lv_obj_scroll_to_y(plugin_column, 0, LV_ANIM_OFF);
 	switch_screen(plugin_screen);
+	// Named by something else than the list, which was not read yet.
+	if (!pluginstore_find(id) && !plugins_known(id) && pluginstore_available() && !pluginstore_busy())
+		look();
 }
 
 // ---------------------------------------------------------------------------

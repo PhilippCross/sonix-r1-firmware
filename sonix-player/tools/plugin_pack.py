@@ -40,6 +40,7 @@ ICON_SIZES = (58, 34)  # on a tile, in a row: plugins.h
 FILES_MAX = 16
 SIGNED_MAX = 64 * 1024
 TEXTS = {"name": 63, "about": 159, "text": 1599}
+TRACK_MAX = 3  # the lines a plugin adds to the menu of a track, "track"
 SPKI = bytes.fromhex("302a300506032b6570032100")  # what stands before the 32 bytes of a public key
 
 
@@ -119,15 +120,30 @@ def icon_bytes(folder):
     return b"".join(picture.resize((size, size)).tobytes() for size in ICON_SIZES)
 
 
-def texts(manifest, key):
+def texts(manifest, key, longest=None):
+    longest = longest or TEXTS[key]
     value = manifest.get(key, "")
     given = value if isinstance(value, dict) else {"en": value}
     if isinstance(value, dict) and "en" not in value:
         fail("%s: \"%s\" is not there in English, which the other languages fall back on" % (manifest.get("id"), key))
     for language, text in given.items():
-        if len(text.encode()) > TEXTS[key]:
-            fail("%s: \"%s\" in \"%s\" is longer than %d bytes" % (manifest.get("id"), key, language, TEXTS[key]))
+        if len(text.encode()) > longest:
+            fail("%s: \"%s\" in \"%s\" is longer than %d bytes" % (manifest.get("id"), key, language, longest))
     return value
+
+
+def track_items(ident, given):
+    if len(given) > TRACK_MAX:
+        fail("%s: up to %d lines in the menu of a track" % (ident, TRACK_MAX))
+    items = []
+    for one in given:
+        item = {"open": one.get("open", ""), "title": texts(dict(one, id=ident), "title", 63), "icon": one.get("icon", "")}
+        if not item["open"] or len(item["open"].encode()) > 31 or not item["title"] or len(item["icon"]) > 11:
+            fail("%s: a line of \"track\" has a title, an \"open\" of up to 31 bytes and the name of an icon" % ident)
+        if one.get("album"):
+            item["album"] = True
+        items.append(item)
+    return items
 
 
 def pack(pem, out, folder):
@@ -142,11 +158,16 @@ def pack(pem, out, folder):
         fail("%s: the kind is \"pages\" or \"service\"" % ident)
     if not given.get("name"):
         fail("%s has no name" % ident)
+    strange = set(given) - {"id", "version", "kind", "entry", "screen", "listens", "track", "author", "needs", *TEXTS}
+    if strange:
+        fail("%s: nothing is known of \"%s\"" % (ident, "\", \"".join(sorted(strange))))
     manifest = {"format": 1, "id": ident, "version": given["version"], "kind": given["kind"], "entry": given.get("entry", "")}
     if given.get("screen"):
         manifest["screen"] = given["screen"]
     if given.get("listens"):
         manifest["listens"] = True
+    if given.get("track"):
+        manifest["track"] = track_items(ident, given["track"])
     for key in TEXTS:
         if given.get(key):
             manifest[key] = texts(given, key)

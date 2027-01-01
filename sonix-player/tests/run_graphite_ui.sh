@@ -26,7 +26,8 @@ search_sources_pid=
 releases_pid=
 radio_pid=
 plugins_pid=
-trap 'kill "$mock_pid" 2>/dev/null || true; if [ -n "$yandex_pid" ]; then kill "$yandex_pid" 2>/dev/null || true; fi; if [ -n "$search_sources_pid" ]; then kill "$search_sources_pid" 2>/dev/null || true; fi; if [ -n "$releases_pid" ]; then kill "$releases_pid" 2>/dev/null || true; fi; if [ -n "$radio_pid" ]; then kill "$radio_pid" 2>/dev/null || true; fi; if [ -n "$plugins_pid" ]; then kill "$plugins_pid" 2>/dev/null || true; fi' EXIT
+covers_pid=
+trap 'kill "$mock_pid" 2>/dev/null || true; if [ -n "$yandex_pid" ]; then kill "$yandex_pid" 2>/dev/null || true; fi; if [ -n "$search_sources_pid" ]; then kill "$search_sources_pid" 2>/dev/null || true; fi; if [ -n "$releases_pid" ]; then kill "$releases_pid" 2>/dev/null || true; fi; if [ -n "$radio_pid" ]; then kill "$radio_pid" 2>/dev/null || true; fi; if [ -n "$plugins_pid" ]; then kill "$plugins_pid" 2>/dev/null || true; fi; if [ -n "$covers_pid" ]; then kill "$covers_pid" 2>/dev/null || true; fi' EXIT
 sleep 1
 kill -0 "$mock_pid" # A conflicting port must fail, never reuse someone else's service.
 if [ "${SONIX_UI_TEST_SEARCH_NETWORK:-}" = 1 ] || [ "${SONIX_UI_TEST_SEARCH_SOURCES:-}" = 1 ] || [ -n "${SONIX_UI_TEST_YANDEX_COVERS:-}" ]; then
@@ -117,6 +118,15 @@ SRT
         "$test_root/film_make" "$test_root/card/MP_ROOT/100MNV01/M4V00001.MP4" seconds=10 format=psp fps=30 title="Дорога на край света"
         "$test_root/film_make" "$test_root/card/Movies/Большой.mp4" seconds=1 w=1600 h=900 sounds=0
         head -c 100000 "$test_root/card/Video/Короткий_фильм.mp4" > "$test_root/card/Movies/Обрывок.mp4"
+    fi
+    if [ "$SONIX_UI_TEST_PLUGINS_OWN" = tags ] || [ "$SONIX_UI_TEST_PLUGINS_OWN" = 1 ]; then # music without covers, and the catalogues that know it
+        python3 "$player_root/tests/untagged.py" "$test_root/card"
+        covers_port=$((mock_port + 6)); (( covers_port <= 65535 ))
+        python3 "$player_root/tools/covers_mock.py" "$covers_port" > "$output/covers-mock.log" 2>&1 &
+        covers_pid=$!
+        sleep 1
+        kill -0 "$covers_pid"
+        export SONIX_HTTP_INSTEAD="$covers_port api.deezer.com itunes.apple.com cdn.covers.test"
     fi
     [ "$SONIX_UI_TEST_PLUGINS_OWN" = gamepad ] && export SONIX_BT_FAKE=1 # a Bluetooth page with devices on it
     # SONIX_UI_TEST_PLUGINS_BUILT: another folder of them, like the player's own programs through qemu.
@@ -275,7 +285,7 @@ if [ -n "${SONIX_UI_TEST_SETTINGS:-}${SONIX_UI_TEST_TEXT:-}${SONIX_UI_TEST_LANGU
     export SONIX_BT_FAKE=1 SONIX_WIFI_FAKE=1
 fi
 if [ -n "${SONIX_UI_TEST_PACED:-}" ]; then
-    SONIX_PACED_OUT="$SONIX_TEST_ROOT/sound" LD_PRELOAD="$SONIX_UI_TEST_PACED" timeout -k 5s 240s ./sonix_ui_test > "$SONIX_TEST_OUTPUT/run.log" 2>&1
+    SONIX_PACED_OUT="$SONIX_TEST_ROOT/sound" LD_PRELOAD="$SONIX_UI_TEST_PACED" timeout -k 5s "$([[ ${SONIX_UI_TEST_PLUGINS_OWN:-} == 1 ]] && echo 900s || echo 240s)" ./sonix_ui_test > "$SONIX_TEST_OUTPUT/run.log" 2>&1
 else
     timeout -k 5s 240s ./sonix_ui_test > "$SONIX_TEST_OUTPUT/run.log" 2>&1
 fi

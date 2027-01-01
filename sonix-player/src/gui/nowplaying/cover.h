@@ -217,6 +217,10 @@ void cover_set_backdrop_upright(bool upright);
 // Returns false when there is no artwork for this path.
 bool cover_thumb_load(const char *path, bool is_dir, int size, cover_image_t *out);
 
+// Drops what is kept for a track whose picture is another one now while the file itself
+// may be the same: a cover.jpg that was put beside it. Not on the interface's thread.
+void cover_thumb_forget(const char *path);
+
 // Like cover_thumb_load, but only looks in the on-disk thumbnail cache --
 // never decodes. For pages that want covers instantly or not at all: the queue
 // list builds a hundred rows in one go, where a hundred small cache reads are

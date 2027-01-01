@@ -14,6 +14,7 @@
 #include "src/gui/shell/main_menu.h"
 #include "src/gui/shell/quickpanel.h"
 #include "src/gui/shell/sx_glyph.h"
+#include "src/gui/shell/sx_frame.h"
 #include "src/gui/shell/sx_palette.h"
 #include "src/gui/shell/sx_tokens.h"
 #include "src/gui/shell/theme.h"
@@ -878,6 +879,7 @@ void topbar_init(gui_config_t *cfg) {
 	lv_obj_add_style(top_bar, &theme_style_panel, 0);
 	lv_obj_set_style_border_width(top_bar, 0, 0);
 	lv_obj_set_style_radius(top_bar, 0, 0);
+	sx_frame_solid_bar(top_bar);
 	lv_obj_set_scrollable(top_bar, false);
 	lv_obj_set_clickable(top_bar, true);
 	lv_obj_add_event_cb(top_bar, topbar_drag_cb, LV_EVENT_PRESSED, NULL);
