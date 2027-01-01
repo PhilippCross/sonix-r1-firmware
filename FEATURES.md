@@ -2,7 +2,7 @@
 
 ## Plugins (1.6.1)
 
-- What the firmware has no room for lives on the card. The "Plugins" tile opens the shop:
+- What the firmware has no room for lives on the card. The "Plugins" tile opens the catalogue:
   the player reads the list from the project's page on GitHub and installs, updates and
   removes from there. Every plugin can have a tile of its own on the Home screen, sixteen at
   most; a tile whose card is out waits for it.

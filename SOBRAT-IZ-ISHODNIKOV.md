@@ -79,4 +79,4 @@ python3 tools/plugin_pack.py pack /путь/к/ключу.pem /путь/к/па�
 
 ## Движок Spotify
 
-В прошивку он не входит и собирается отдельно, вместе с пакетом для магазина плагинов: [docs/guides/SPOTIFY.md](docs/guides/SPOTIFY.md).
+В прошивку он не входит и собирается отдельно, вместе с пакетом для каталога плагинов: [docs/guides/SPOTIFY.md](docs/guides/SPOTIFY.md).

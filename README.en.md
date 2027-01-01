@@ -16,7 +16,7 @@ Open-source firmware with an interface of its own for the HiBy R1. The cover fol
 
 <p align="center"><img src="screenshots/1.6/en/new.gif" width="500" alt="Plugins, games, video, statistics and new colours"></p>
 
-- **Plugin store.** New functions are installed to the card right on the player and take no room in the firmware.
+- **Plugin catalogue.** New functions are installed to the card right on the player and take no room in the firmware.
 - **Video player.** MP4, AVI and MKV from the card, subtitles, resumes where you stopped.
 - **Retro games.** Game Boy, NES, Mega Drive and SNES with save states.
 - **Bluetooth gamepads.** They work in games and films, and the on-screen buttons step aside.
@@ -42,7 +42,7 @@ Open-source firmware with an interface of its own for the HiBy R1. The cover fol
 
 ## Plugins
 
-The Plugins tile on the home screen opens the store. The player takes the list and the files from this project's page, checks the signature and puts the plugin on the card. Each one can have a tile of its own.
+The Plugins tile on the home screen opens the catalogue. The player takes the list and the files from this project's page, checks the signature and puts the plugin on the card. Each one can have a tile of its own.
 
 | Plugin | What it does | Where the files go |
 | --- | --- | --- |
@@ -222,9 +222,9 @@ Tracks, albums, artists, genres, years and folders. One search over the card and
 
 **1.6.1, a test build**
 
-- Plugins: a store on the home screen, everything is installed to the card right on the player.
+- Plugins: a catalogue on the home screen, everything is installed to the card right on the player.
 - A video player, listening statistics, NES, Mega Drive and SNES emulators, Spotify.
-- Game Boy and the metronome are plugins now too. After the update install them once from the store; settings and saves stay. Game Boy now takes half the processor time.
+- Game Boy and the metronome are plugins now too. After the update install them once from the catalogue; settings and saves stay. Game Boy now takes half the processor time.
 - Bluetooth gamepads for the emulators and the video player.
 - 24 tiles on four pages instead of 18.
 - 15 accent colours instead of 7.
