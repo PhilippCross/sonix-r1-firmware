@@ -93,6 +93,7 @@ static void items_read(const uint8_t *data, size_t size, tags_t *out) {
 		size_t value_size = inside - inner - 8;
 		int kind = (int)get_be(body + inner, 4) & 0xffffff;
 		out->picture = out->picture || (!memcmp(id, "covr", 4) && value_size > 0);
+		out->words = out->words || (!memcmp(id, "\251lyr", 4) && value_size > 1);
 		if (!memcmp(id, "gnre", 4) && value_size >= 2 && !out->text[TAG_GENRE][0]) {
 			int number = (int)get_be(value, 2) - 1;
 			if (number >= 0 && number < GENRES_COUNT)

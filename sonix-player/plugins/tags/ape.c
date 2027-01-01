@@ -71,6 +71,7 @@ static bool ape_read(int fd, int64_t size, tags_t *out) {
 	for (size_t at = 0; well && item_next(&ape, &at, &item);) {
 		int field = field_of(APE_NAMES, item.key, strlen(item.key));
 		out->picture = out->picture || !strncasecmp(item.key, "Cover Art", 9);
+		out->words = out->words || (item.value_size > 1 && words_name(item.key, strlen(item.key)));
 		if (field >= 0 && !(item.flags & 6) && (!out->text[field][0] || !strcasecmp(item.key, APE_NAMES[field][0])))
 			text_utf8(out->text[field], item.value, item.value_size);
 	}

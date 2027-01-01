@@ -116,6 +116,15 @@ uint32_t text_next(const char **text) {
 	return code;
 }
 
+// As the player looks for them (metadata.c).
+bool words_name(const char *name, size_t length) {
+	static const char *const NAMES[] = {"LYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS", "SYNCEDLYRICS"};
+	for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++)
+		if (strlen(NAMES[i]) == length && !strncasecmp(NAMES[i], name, length))
+			return true;
+	return false;
+}
+
 bool text_ascii(const char *text) {
 	for (; *text; text++)
 		if ((unsigned char)*text >= 0x80)

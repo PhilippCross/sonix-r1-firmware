@@ -8,7 +8,7 @@ import os, struct, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = tempfile.mkdtemp(prefix="sonix-tags.")
 PROBE = WORK + "/probe"
-CODE = ["bytes", "text", "id3", "xiph", "mp4", "ape", "file"]
+CODE = ["bytes", "text", "id3", "xiph", "mp4", "ape", "file", "length"]
 WRAP = "-Wl," + ",".join("--wrap=" + n for n in ("pwrite", "rename", "ftruncate", "unlink"))
 subprocess.run(["cc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-D_FILE_OFFSET_BITS=64", "-I" + ROOT, "-o", PROBE, ROOT + "/tests/tags_probe.c", ROOT + "/plugins/sdk/common.c", WRAP] + [f"{ROOT}/plugins/tags/{n}.c" for n in CODE], check=True)
 
@@ -430,5 +430,42 @@ assert run("set", path, "title=Mine")["result"] == "0"
 assert run("get", path)["title"] == "Mine" and run("get", path)["album"] == "Theirs"
 assert "REPLAYGAIN_TRACK_GAIN=-3.5" in open(path + ".tags").read()
 open(path, "wb").write(open(path, "rb").read())
+
+# Whether the words of the song are inside, as the player looks for them, and how long it is.
+USLT = b"\0engwords of it"
+LINES = b"[00:01.00]Words of it"
+STREAM = bytes(10) + (44100 << 44 | 1 << 41 | 15 << 36 | 44100 * 200).to_bytes(8, "big") + bytes(16)
+MVHD = bytes(12) + struct.pack(">II", 1000, 200400) + bytes(80)
+MAC = b"MAC " + struct.pack("<HHIIIII", 3990, 0, 52, 24, 0, 0, 0) + bytes(24) + struct.pack("<HHIIIHHI", 2000, 0, 73728 * 4, 267552, 30, 16, 2, 44100) + bytes(100)
+WV = b"wvpk" + struct.pack("<IHBBIII", 100, 0x407, 0, 0, 44100 * 200, 0, 22050) + struct.pack("<II", 9 << 23, 0) + bytes(100)
+DSF = b"DSD " + struct.pack("<QQQ", 28, 400, 0) + b"fmt " + struct.pack("<QIIIIIIQII", 52, 1, 0, 2, 2, 2822400, 1, 2822400 * 200, 4096, 0) + bytes(300)
+MP3 = b"\xff\xfb\x90\x00" + bytes(413)  # 128 kbit/s, 44100
+XING = b"\xff\xfb\x90\x00" + bytes(32) + b"Xing" + struct.pack(">II", 1, 7656) + bytes(369)
+SAID = {
+	"lyrics.mp3": (id3(3, [(b"USLT", USLT)]) + XING + MP3 * 9, 1, 200),
+	"bare-words.mp3": (id3(4, [(b"USLT", b"\0eng\0")]) + MP3 * 7656, 0, 200),
+	"long-words.mp3": (id3(3, [(b"USLT", b"\0eng\0" + b"la " * 20000)]) + XING, 1, 200),
+	"big-picture.mp3": (id3(3, [(b"APIC", picture_frame(3, OLD * 200))]) + XING, 0, 200),
+	"times.mp3": (id3(4, [(b"SYLT", b"\0eng\2\1\0la\0\0\0\0\1")]) + b"junk" * 3000 + XING + MP3 * 9, 1, 200),
+	"old.mp3": (id3(2, [(b"ULT", USLT)]) + XING + MP3, 1, 200),
+	"uneven.mp3": (MP3 + b"\xff\xfb\xa0\x00" + bytes(518) + MP3 * 9, 0, 0),
+	"words.flac": (flac([(0, STREAM), (4, comments([b"LYRICS=" + LINES]))]), 1, 200),
+	"unsynced.flac": (flac([(0, STREAM), (4, comments([b"unsyncedlyrics=" + LINES]))]), 1, 200),
+	"none.flac": (flac([(0, STREAM), (4, comments([b"LYRICS=", b"LYRICIST=Somebody"]))]), 0, 200),
+	"words.m4a": (atom(b"ftyp", b"M4A \0\0\0\0") + atom(b"moov", atom(b"mvhd", MVHD), atom(b"udta", atom(b"meta", bytes(4), atom(b"ilst", item(b"\xa9lyr", 1, LINES))))), 1, 200),
+	"words.ape": (MAC + ape_tag([(b"Lyrics", LINES, 0)]), 1, 200),
+	"words.wv": (WV + ape_tag([(b"Title", b"x", 0)]), 0, 200),
+	"words.dsf": (DSF, 0, 200),
+	"words.wav": (riff([(b"fmt ", struct.pack("<HHIIHH", 1, 1, 100, 200, 2, 16)), (b"data", bytes(40000))], False), 0, 200),
+	"words.aiff": (riff([(b"COMM", struct.pack(">HIH", 1, 20000, 16) + b"\x40\x05\xc8" + bytes(7)), (b"SSND", bytes(40000)), (b"ID3 ", id3(3, [(b"USLT", USLT)]))], True), 1, 200),
+}
+for name, (made, words, seconds) in SAID.items():
+	open(WORK + "/" + name, "wb").write(made)
+	have = run("get", WORK + "/" + name)
+	assert (have["words"], have["seconds"]) == (str(words), str(seconds)), (name, have)
+	assert have["picture"] == str(int(name == "big-picture.mp3")), name
+	for part in (0, 5, 20, 60, 150, len(made) // 2):  # cut short: no matter what it says, it is said
+		open(WORK + "/cut", "wb").write(made[:part])
+		run("get", WORK + "/cut")
 
 print(f"tags: {len(FILES)} files, 5 changes each, stopped at {steps} places: well")

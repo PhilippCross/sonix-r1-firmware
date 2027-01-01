@@ -126,7 +126,7 @@ SRT
         covers_pid=$!
         sleep 1
         kill -0 "$covers_pid"
-        export SONIX_HTTP_INSTEAD="$covers_port api.deezer.com itunes.apple.com cdn.covers.test"
+        export SONIX_HTTP_INSTEAD="$covers_port api.deezer.com itunes.apple.com cdn.covers.test lrclib.net"
     fi
     [ "$SONIX_UI_TEST_PLUGINS_OWN" = gamepad ] && export SONIX_BT_FAKE=1 # a Bluetooth page with devices on it
     # SONIX_UI_TEST_PLUGINS_BUILT: another folder of them, like the player's own programs through qemu.

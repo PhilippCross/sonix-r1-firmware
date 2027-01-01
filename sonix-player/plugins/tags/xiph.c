@@ -63,6 +63,7 @@ bool comments_read(const uint8_t *data, size_t size, tags_t *out) {
 		from[i] = FIELD_NAMES;
 	while (walk_next(&walk)) {
 		out->picture = out->picture || named(&walk, PICTURE_KEY) || named(&walk, "COVERART");
+		out->words = out->words || (walk.value_size > 1 && words_name(walk.name, walk.name_size));
 		int field = field_of(COMMENT_NAMES, walk.name, walk.name_size), which = 0;
 		if (field < 0 || !walk.value_size)
 			continue;

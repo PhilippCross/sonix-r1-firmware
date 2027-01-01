@@ -9,6 +9,8 @@
 
 #include "../sdk/sonix.h"
 #include "found.h"
+#include "lines.h"
+#include "wordpages.h"
 #include "src/system/core/json.h"
 
 // Covers and tags: found on the network and put beside the music or into it, typed anew,
@@ -20,60 +22,9 @@
 //   n:path			  the tags of a track from the network
 //   i:path			  those of a whole album, for a folder
 //   b				  albums without covers
-
-#define FRESH 900 // seconds what was found is good for
-#define SHOWN 300 // files or folders on one page
-#define SCAN_US 3000000
+//   l...			  the words of songs (wordpages.c)
 
 static found_t found;
-
-static void heading(const char *title) {
-	page_open(NULL, '{');
-	page_text("title", "%s", title);
-	page_flag("heading", true);
-	page_close();
-}
-
-static void line_open(const char *title, const char *note, const char *open) {
-	page_open(NULL, '{');
-	page_text("title", "%s", title);
-	if (note && note[0])
-		page_text("note", "%s", note);
-	if (open)
-		page_text("open", "%s", open);
-}
-
-static void line(const char *title, const char *note, const char *open) {
-	line_open(title, note, open);
-	page_close();
-}
-
-static void button(const char *title, const char *note, const char *open, bool main, int seconds) {
-	line_open(title, note, open);
-	page_flag("button", true);
-	page_flag("main", main);
-	if (seconds)
-		page_number("seconds", seconds);
-	page_close();
-}
-
-static int fetch(const char *url, const char *then) {
-	page_text("fetch", "%s", url);
-	page_text("open", "%s", then);
-	return page_end();
-}
-
-static bool fresh(time_t when) { return llabs((long long)(time(NULL) - when)) < FRESH; }
-
-static const char *without_end(const char *name) {
-	const char *dot = strrchr(name, '.');
-	return say("%.*s", dot ? (int)(dot - name) : (int)strlen(name), name);
-}
-
-// "Artist · Album · 2001", without what is not there.
-static const char *joined(const char *a, const char *b, const char *c) {
-	return say("%s%s%s%s%s", a, a[0] && b[0] ? " · " : "", b, (a[0] || b[0]) && c[0] ? " · " : "", c);
-}
 
 static bool worked(void); // what was planned is done; true when there is nothing to add to the page
 
@@ -93,34 +44,6 @@ static int songs_page(void);
 static int discs_page(void);
 
 static int search_show(const search_t *of) { return of == &COVERS ? covers_page() : of == &SONGS ? songs_page() : discs_page(); }
-
-// Who and what: by the tags, and where they are silent by the names of the files.
-static void known(const char *path, const tags_t *tags, guess_t *out) {
-	guess_t names;
-	guess(path, &names);
-	memset(out, 0, sizeof(*out));
-	const char *artist = tags->text[TAG_ALBUM_ARTIST][0] && !nobody(tags->text[TAG_ALBUM_ARTIST]) ? tags->text[TAG_ALBUM_ARTIST] : tags->text[TAG_ARTIST];
-	snprintf(out->artist, sizeof(out->artist), "%s", artist[0] ? artist : names.artist);
-	snprintf(out->album, sizeof(out->album), "%s", tags->text[TAG_ALBUM][0] ? tags->text[TAG_ALBUM] : names.album);
-	snprintf(out->title, sizeof(out->title), "%s", tags->text[TAG_TITLE][0] ? tags->text[TAG_TITLE] : names.title);
-	char right[TAG_SIZE];
-	if (text_repair(right, out->artist))
-		snprintf(out->artist, sizeof(out->artist), "%s", right);
-	if (text_repair(right, out->album))
-		snprintf(out->album, sizeof(out->album), "%s", right);
-	if (text_repair(right, out->title))
-		snprintf(out->title, sizeof(out->title), "%s", right);
-}
-
-static void known_file(const char *path, guess_t *out) {
-	tags_t *tags = calloc(1, sizeof(*tags));
-	memset(out, 0, sizeof(*out));
-	if (tags) {
-		tags_read(on_card(path), tags);
-		known(path, tags, out);
-	}
-	free(tags);
-}
 
 // The next address to ask, or the page with what there is.
 static int search_next(const search_t *of, int stage) {
@@ -404,6 +327,7 @@ static int file_page(const char *path, bool menu) {
 	page_flag("stay", true);
 	page_close();
 	line(L("Find cover", "Найти обложку"), NULL, say("c:%s", path));
+	words_line_for(path, &tags);
 	page_close();
 	return page_end();
 }
@@ -452,6 +376,8 @@ static int folder_page(const char *path) {
 		page_close();
 		line(L("Find cover", "Найти обложку"), NULL, say("c:%s", folder.song[0].path));
 	}
+	if (path[0] && (music || folder.folders_count))
+		line(L("Find lyrics", "Найти тексты"), L("For all tracks here at once", "Сразу всем трекам папки"), say("lb:%s", path));
 	if (folder.folders_count) {
 		if (folder.count)
 			heading(L("Folders", "Папки"));
@@ -926,17 +852,6 @@ static void bare_look(const char *path, const folder_t *folder, bytes_t *out) {
 	put(out, line, strlen(line));
 }
 
-static void folder_free(folder_t *folder) {
-	for (int i = 0; i < folder->count; i++) {
-		free(folder->song[i].path);
-		free(folder->song[i].tags);
-	}
-	for (int i = 0; i < folder->folders_count; i++)
-		free(folder->folders[i]);
-	free(folder->song);
-	free(folder->folders);
-}
-
 // The card, folder by folder, a few seconds of it. True when all of it has been seen.
 static bool scan_go(bool anew, int *seen, int *without) {
 	size_t size = 0;
@@ -1165,12 +1080,14 @@ static int first_page(void) {
 		page_text("cover", "%s", now);
 		page_close();
 		line(L("Find cover", "Найти обложку"), NULL, say("c:%s", now));
+		words_line_for(now, &tags);
 	}
 	heading(L("On the card", "На карте"));
 	line(L("Albums without covers", "Альбомы без обложек"), L("Finds them all and the covers for them", "Найдёт их все и подберёт обложки"), "b");
+	line(L("Tracks without lyrics", "Треки без текстов"), L("Finds the lyrics for all of them", "Найдёт тексты сразу для всей музыки"), "lb:");
 	line(L("Folders and tracks", "Папки и треки"), L("Tags of one track or of a whole folder", "Теги одного трека или сразу всей папки"), "d:");
 	page_close();
-	page_text("text", "%s", L("The same is in the menu of a track: \"Find cover\" and \"Edit tags\".", "То же самое есть в меню трека: «Найти обложку» и «Изменить теги»."));
+	page_text("text", "%s", L("The same is in the menu of a track: \"Find cover\", \"Find lyrics\" and \"Edit tags\".", "То же самое есть в меню трека: «Найти обложку», «Найти текст» и «Изменить теги»."));
 	return page_end();
 }
 
@@ -1214,6 +1131,9 @@ int main(int argc, char **argv) {
 		sonix_setting_put("visiting", 1);
 		return open[0] == 'c' ? search_page(&COVERS, input) : file_page(input, true);
 	}
+	int result;
+	if (words_pages(open, input, &result))
+		return result;
 	if (IS("pick"))
 		return pick_page(number);
 	if (IS("inside")) {

@@ -197,8 +197,12 @@ static void id3_read(const id3_t *of, tags_t *out) {
 		id3_text(of, "TDRC", out->text[TAG_YEAR]);
 	if (!out->text[TAG_YEAR][0])
 		id3_text(of, "TYER", out->text[TAG_YEAR]);
-	for (int i = 0; i < of->count; i++)
+	for (int i = 0; i < of->count; i++) {
+		size_t size = of->frame[i].size;
 		out->picture = out->picture || !memcmp(of->frame[i].id, "APIC", 4);
+		// Nothing at all in it: it was too long to be read. A few bytes: there is no word.
+		out->words = out->words || ((!memcmp(of->frame[i].id, "USLT", 4) || !memcmp(of->frame[i].id, "SYLT", 4)) && (!size || size > 9));
+	}
 	char genre[TAG_SIZE];
 	memcpy(genre, out->text[TAG_GENRE], TAG_SIZE);
 	snprintf(out->text[TAG_GENRE], TAG_SIZE, "%s", genre_name(genre));
@@ -366,6 +370,7 @@ static id3_t *id3_light(int fd, int64_t at, int64_t length) {
 		free(data);
 		i += name + (int64_t)size;
 	}
+	put_zeros(&some, 16); // the last of them may be one of the big ones, and then it is only its head
 	id3_t *of = simple && !some.failed ? id3_parse(some.at, some.size) : id3_load(fd, at, length);
 	free(some.at);
 	return of;

@@ -146,6 +146,17 @@ bool folder_read(const char *path, bool tags, folder_t *out) {
 	return true;
 }
 
+void folder_free(folder_t *folder) {
+	for (int i = 0; i < folder->count; i++) {
+		free(folder->song[i].path);
+		free(folder->song[i].tags);
+	}
+	for (int i = 0; i < folder->folders_count; i++)
+		free(folder->folders[i]);
+	free(folder->song);
+	free(folder->folders);
+}
+
 void album_of(const char *path, album_t *out) {
 	static tags_t alone;
 	char folder[PATH_SIZE];

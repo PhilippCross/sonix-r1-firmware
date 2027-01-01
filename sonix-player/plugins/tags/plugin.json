@@ -1,6 +1,6 @@
 {
 	"id": "tags",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"kind": "pages",
 	"entry": "tags_page",
 	"author": "Sonix rekkod-mod",
@@ -13,6 +13,14 @@
 			"title": {
 				"en": "Find cover", "ru": "Найти обложку", "de": "Cover suchen", "es": "Buscar carátula", "fr": "Trouver la pochette", "it": "Trova copertina",
 				"nl": "Hoes zoeken", "pl": "Znajdź okładkę", "pt": "Buscar capa", "cs": "Najít obal", "zh": "查找封面", "ja": "ジャケットを探す"
+			}
+		},
+		{
+			"open": "lyrics",
+			"icon": "search",
+			"title": {
+				"en": "Find lyrics", "ru": "Найти текст", "de": "Songtext suchen", "es": "Buscar letra", "fr": "Trouver les paroles", "it": "Trova testo",
+				"nl": "Songtekst zoeken", "pl": "Znajdź tekst", "pt": "Buscar letra", "cs": "Najít text", "zh": "查找歌词", "ja": "歌詞を探す"
 			}
 		},
 		{
@@ -33,7 +41,7 @@
 		"nl": "en hoezen", "pl": "i okładki", "pt": "e capas", "cs": "a obaly", "zh": "与封面", "ja": "とジャケット"
 	},
 	"text": {
-		"en": "Finds a missing cover right from the track's menu and puts it into the album's folder or into the files. Edits titles, artists, albums, years, genres and numbers of one track or of a whole folder, fills them in from the internet or from the names of the files, repairs garbled Cyrillic. Finds all albums without covers. FLAC, MP3, M4A (AAC, ALAC), Ogg, Opus, APE, WavPack, WAV, AIFF, DSF.",
-		"ru": "Находит недостающую обложку прямо из меню трека и кладёт её в папку альбома или в сами файлы. Меняет названия, исполнителей, альбомы, годы, жанры и номера у одного трека или сразу у всей папки, заполняет их из интернета или из имён файлов, чинит кракозябры. Находит все альбомы без обложек. FLAC, MP3, M4A (AAC, ALAC), Ogg, Opus, APE, WavPack, WAV, AIFF, DSF."
+		"en": "Finds a missing cover right from the track's menu and puts it into the album's folder or into the files. Finds the lyrics of a song, of a folder or of all the music on the card, line by line when the catalogue has them so, and puts them beside the tracks. Edits titles, artists, albums, years, genres and numbers of one track or of a whole folder, fills them in from the internet or from the names of the files, repairs garbled Cyrillic. Finds all albums without covers. FLAC, MP3, M4A (AAC, ALAC), Ogg, Opus, APE, WavPack, WAV, AIFF, DSF.",
+		"ru": "Находит недостающую обложку прямо из меню трека и кладёт её в папку альбома или в сами файлы. Находит текст песни, тексты для папки или сразу для всей музыки на карте, по возможности с подсветкой строк, и кладёт их рядом с треками. Меняет названия, исполнителей, альбомы, годы, жанры и номера у одного трека или сразу у всей папки, заполняет их из интернета или из имён файлов, чинит кракозябры. Находит все альбомы без обложек. FLAC, MP3, M4A (AAC, ALAC), Ogg, Opus, APE, WavPack, WAV, AIFF, DSF."
 	}
 }

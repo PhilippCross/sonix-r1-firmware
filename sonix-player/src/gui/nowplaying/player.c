@@ -5672,6 +5672,7 @@ void player_mini_mode_changed(void) {
 void player_file_changed(void) {
 	np_thumb240_drop();
 	player_mini_mode_changed();
+	lyrics_path[0] = '\0'; // its words may be other ones too
 	player_refresh_now_playing();
 	update_progress(); // it is the same track, and where it was
 }

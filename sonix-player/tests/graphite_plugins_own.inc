@@ -351,7 +351,8 @@ static bool po_tile_fits(const char *id, const char *name, const char *about) {
 		return false;
 	}
 	size = -1;
-	fonts_set_text_size(FONTS_TEXT_NORMAL);
+	const char *wanted = getenv("SONIX_UI_TEST_TEXT_SIZE"); // the one the whole run is for
+	fonts_set_text_size(wanted ? atoi(wanted) : FONTS_TEXT_NORMAL);
 	return true;
 }
 
@@ -1366,8 +1367,33 @@ static void tg_press(const char *text, int skip) {
 	lv_obj_send_event(at, LV_EVENT_CLICKED, NULL);
 }
 
+static lv_obj_t *tg_begins(lv_obj_t *root, const char *text) { // the label that begins so
+	if (!lv_obj_is_hidden(root) && lv_obj_check_type(root, &lv_label_class) && !strncmp(lv_label_get_text(root), text, strlen(text)))
+		return root;
+	for (uint32_t i = 0; !lv_obj_is_hidden(root) && i < lv_obj_get_child_count(root); i++) {
+		lv_obj_t *found = tg_begins(lv_obj_get_child(root, (int)i), text);
+		if (found)
+			return found;
+	}
+	return NULL;
+}
+static bool tg_shown(const char *text) { return tg_begins(lv_screen_active(), text) != NULL; }
+static void tg_press_it(const char *text) { // in place: what it begins with is enough
+	lv_obj_t *at = tg_begins(lv_screen_active(), text);
+	assert(at);
+	char all[200];
+	snprintf(all, sizeof(all), "%s", lv_label_get_text(at));
+	tg_press(all, 0);
+}
+
+static void tg_first(void) { // back to the plugin's first page
+	for (int i = 0; i < 6 && !pg_shown("Папки и треки"); i++)
+		back_btn_cb(NULL);
+}
+
 static bool po_tags(int step) {
 	static uint32_t cover;
+	static bool tg_caught;
 	char path[900];
 	device_state_t state;
 	device_state_get(&state);
@@ -1411,7 +1437,7 @@ static bool po_tags(int step) {
 		dt_press("Найти обложку");
 		return true;
 	case 7:
-		PO_WAIT(pg_shown("Ночной экспресс (Ремастер 2012)"));
+		PO_WAIT(tg_shown("Ночной экспресс (")); // cut short when the text is large
 		PO_TICKS(6); // and their pictures
 		capture("own-tags-found");
 		tg_press("Ночной экспресс", 1);
@@ -1537,8 +1563,142 @@ static bool po_tags(int step) {
 		snprintf(path, sizeof(path), "%s/New music/Разное/Тихая река - Берег.mp3", getenv("SONIX_SD_ROOT"));
 		char album[600] = "";
 		PO_WAIT(!pg_shown("Сохранить") && library_track_album(path, album, sizeof(album)) && !strcmp(album, "Берег"));
+		player_sheet_open(false);
 		return true;
 	}
+	case 29: // the words of the track that is playing
+		PO_TICKS(3);
+		assert(!po_file(TG_FOLDER "/02 Ночной экспресс.lrc"));
+		tg_menu("Найти текст");
+		return true;
+	case 30:
+		PO_TICKS(3);
+		capture("own-tags-words-menu");
+		dt_press("Найти текст");
+		return true;
+	case 31:
+		PO_WAIT(pg_shown("С подсветкой строк"));
+		PO_TICKS(3);
+		assert(pg_shown("Только слова") && pg_shown("Для записи другой длины") && pg_shown("0:58"));
+		capture("own-tags-words");
+		tg_press("0:58", 0);
+		return true;
+	case 32: // of a concert: its times are of no use here
+		PO_WAIT(pg_shown("Сохранить только слова"));
+		PO_TICKS(3);
+		capture("own-tags-words-other");
+		back_btn_cb(NULL);
+		return true;
+	case 33:
+		PO_WAIT(pg_shown("С подсветкой строк"));
+		tg_press("Ночной экспресс", 1);
+		return true;
+	case 34:
+		PO_WAIT(pg_shown("Сохранить"));
+		PO_TICKS(3);
+		capture("own-tags-words-one");
+		tg_press("Сохранить", 0);
+		return true;
+	case 35: // saved beside it, and the player has read it
+		PO_WAIT(player_sheet_is_open() && lv_screen_active() != NULL && po_file(TG_FOLDER "/02 Ночной экспресс.lrc"));
+		PO_TICKS(6);
+		capture("own-tags-words-saved");
+		player_lyrics_toggle();
+		return true;
+	case 36:
+		PO_WAIT(player_lyrics_shown());
+		PO_TICKS(8);
+		capture("own-tags-words-player");
+		player_lyrics_toggle();
+		player_sheet_close(false);
+		switch_screen_return_to(main_menu_screen);
+		return true;
+	case 37:
+		PO_WAIT(!player_sheet_is_open());
+		PO_TICKS(3);
+		plugintile_open(plugins_slot("tags"));
+		return true;
+	case 38:
+		PO_WAIT(pg_shown("Треки без текстов"));
+		PO_TICKS(3);
+		capture("own-tags-words-first");
+		tg_press("Папки и треки", 0);
+		return true;
+	case 39:
+		PO_WAIT(pg_shown("New music"));
+		tg_press("New music", 0);
+		return true;
+	case 40:
+		PO_WAIT(pg_shown("Найти тексты"));
+		tg_press("Найти тексты", 0);
+		return true;
+	case 41: // a folder and those in it
+		PO_WAIT(tg_shown("Найти все сразу (") && pg_shown("Проводница"));
+		assert(!pg_shown("Ночной экспресс"));
+		PO_TICKS(3);
+		capture("own-tags-words-folder");
+		tg_press_it("Найти все сразу (");
+		return true;
+	case 42:
+		if (tg_shown("Найдено текстов: 2") && !tg_caught) {
+			tg_caught = true;
+			capture("own-tags-words-search");
+		}
+		PO_WAIT(tg_shown("Искать ненайденные ещё раз ("));
+		// Of a concert without its times, one that has nothing to sing, and two nobody knows.
+		assert(po_file(TG_FOLDER "/01 Последний трамвай.lrc") && po_file(TG_FOLDER "/04 Проводница.lrc") && po_file("New music/Разное/Тихая река - Берег.lrc"));
+		assert(!po_file(TG_FOLDER "/03 Станция Дальняя.lrc") && !pg_shown("Станция Дальняя") && pg_shown("Огни большого депо") && !tg_shown("Найти все сразу ("));
+		PO_TICKS(3);
+		capture("own-tags-words-found");
+		tg_press("Огни большого депо", 0);
+		return true;
+	case 43:
+		PO_WAIT(pg_shown("Ничего не нашлось"));
+		PO_TICKS(3);
+		capture("own-tags-words-nothing");
+		back_btn_cb(NULL);
+		return true;
+	case 44:
+		PO_WAIT(tg_shown("Искать ненайденные ещё раз ("));
+		tg_first();
+		return true;
+	case 45:
+		PO_WAIT(pg_shown("Папки и треки"));
+		tg_press("Треки без текстов", 0);
+		return true;
+	case 46: // all of the card
+		PO_WAIT(pg_shown("Просмотреть карту заново") || tg_shown("Найти все сразу ("));
+		PO_TICKS(3);
+		capture("own-tags-words-card");
+		tg_first();
+		return true;
+	case 47: // what a track has is looked at, and thrown away
+		PO_WAIT(pg_shown("Сейчас играет"));
+		tg_press("Найти текст", 0);
+		return true;
+	case 48:
+		PO_WAIT(pg_shown("Текст уже есть"));
+		PO_TICKS(3);
+		capture("own-tags-words-have");
+		tg_press("Текст уже есть", 0);
+		return true;
+	case 49:
+		PO_WAIT(pg_shown("Удалить"));
+		PO_TICKS(3);
+		capture("own-tags-words-own");
+		tg_press("Удалить", 0);
+		return true;
+	case 50:
+		PO_WAIT(pg_shown("Да, удалить файл"));
+		PO_TICKS(3);
+		capture("own-tags-words-delete");
+		assert(po_file(TG_FOLDER "/02 Ночной экспресс.lrc"));
+		tg_press("Да, удалить файл", 0);
+		return true;
+	case 51:
+		PO_WAIT(pg_shown("С подсветкой строк") && !pg_shown("Текст уже есть"));
+		assert(!po_file(TG_FOLDER "/02 Ночной экспресс.lrc"));
+		return true;
 	default:
 		return false;
 	}
@@ -1678,7 +1838,7 @@ static void plugins_own_states(lv_timer_t *timer) {
 		const char *id;
 		bool (*run)(int step);
 		int steps;
-	} PLUGIN[] = {{"gameboy", po_gameboy, 41}, {"nes", po_nes, 25}, {"megadrive", po_megadrive, 25}, {"snes", po_snes, 25}, {"gamepad", po_gamepad, 27}, {"listening", po_listening, 33}, {"tags", po_tags, 29}, {"metronome", po_metronome, 25}, {"phones", po_phones, 18}, {"video", po_video, 43}};
+	} PLUGIN[] = {{"gameboy", po_gameboy, 41}, {"nes", po_nes, 25}, {"megadrive", po_megadrive, 25}, {"snes", po_snes, 25}, {"gamepad", po_gamepad, 27}, {"listening", po_listening, 33}, {"tags", po_tags, 52}, {"metronome", po_metronome, 25}, {"phones", po_phones, 18}, {"video", po_video, 43}};
 	static int start, step;
 	static size_t at;
 	const char *only = getenv("SONIX_UI_TEST_PLUGINS_OWN");

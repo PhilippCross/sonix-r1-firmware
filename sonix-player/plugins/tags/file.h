@@ -15,6 +15,7 @@ enum { TAG_TITLE, TAG_ARTIST, TAG_ALBUM, TAG_ALBUM_ARTIST, TAG_YEAR, TAG_GENRE, 
 typedef struct {
 	char text[TAG_FIELDS][TAG_SIZE]; // "" for what the file does not say
 	bool picture;					 // there is one inside
+	bool words;						 // those of the song are
 } tags_t;
 
 typedef struct {
@@ -33,6 +34,7 @@ typedef enum {
 } tag_result_t;
 
 bool tags_read(const char *path, tags_t *out);
+int music_seconds(const char *path); // how long it is; 0 when the file does not say (length.c)
 tag_result_t tags_write(const char *path, const tag_change_t *change);
 
 // Whether the name is one of a format that is written here.
@@ -96,6 +98,8 @@ void text_utf8(char out[TAG_SIZE], const uint8_t *data, size_t size);
 bool text_repair(char out[TAG_SIZE], const char *text);
 uint32_t text_next(const char **text); // the next letter, 0 at the end
 bool text_ascii(const char *text);
+
+bool words_name(const char *name, size_t length); // whether a comment or an item of this name holds the words of the song
 
 extern const char *const GENRES[];
 extern const int GENRES_COUNT;

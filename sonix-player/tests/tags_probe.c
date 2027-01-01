@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
 			puts("unread");
 		for (int i = 0; i < TAG_FIELDS; i++)
 			printf("%s=%s\n", NAMES[i], tags.text[i]);
-		printf("picture=%d\n", tags.picture);
+		printf("picture=%d\nwords=%d\nseconds=%d\n", tags.picture, tags.words, music_seconds(argv[2]));
 #ifdef PLAYER
 	} else if (!strcmp(argv[1], "player")) {
 		static song_metadata_t song;
@@ -85,6 +85,13 @@ int main(int argc, char **argv) {
 	} else if (!strcmp(argv[1], "repair")) {
 		char right[TAG_SIZE];
 		printf("right=%s\n", text_repair(right, argv[2]) ? right : "");
+	} else if (!strcmp(argv[1], "lengths")) { // of a list of files
+		char path[1024];
+		FILE *list = fopen(argv[2], "r");
+		while (list && fgets(path, sizeof(path), list)) {
+			path[strcspn(path, "\n")] = '\0';
+			printf("%d\n", music_seconds(path));
+		}
 	} else if (!strcmp(argv[1], "set")) {
 		tag_change_t change = {0};
 		for (int k = 3; k < argc; k++) {

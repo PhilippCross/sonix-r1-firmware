@@ -30,6 +30,7 @@ typedef struct {
 	char picture[256]; // the file the player takes for the cover, "" for none
 } folder_t;
 bool folder_read(const char *path, bool tags, folder_t *out);
+void folder_free(folder_t *folder);
 bool music_name(const char *name);
 
 // The tracks of one album within a folder. `whole`: nothing else is there.

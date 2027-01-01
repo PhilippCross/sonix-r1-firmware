@@ -70,7 +70,7 @@ listening_page_SRC := listening/page.c listening/data.c listening/words.c sdk/co
 
 # --- tags and covers
 tags_FILES := tags_page
-tags_page_SRC := $(addprefix tags/,page.c found.c work.c names.c file.c bytes.c text.c id3.c xiph.c mp4.c ape.c) $(ROOT)/src/system/core/json.c sdk/common.c
+tags_page_SRC := $(addprefix tags/,page.c lines.c found.c work.c names.c wordpages.c words.c file.c length.c bytes.c text.c id3.c xiph.c mp4.c ape.c) $(ROOT)/src/system/core/json.c sdk/common.c
 
 # --- the metronome
 metronome_FILES := metronome

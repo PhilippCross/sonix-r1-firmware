@@ -51,7 +51,7 @@ The Plugins tile on the home screen opens the catalogue. The player takes the li
 | NES | NES and Famicom games | `Games/NES` |
 | Mega Drive | Sega Mega Drive and Genesis games | `Games/MD` |
 | SNES | Super Nintendo and Super Famicom games | `Games/SNES` |
-| Tags | finds covers, edits tags, repairs garbled Cyrillic; needs firmware 1.6.2 | — |
+| Tags | finds covers and lyrics, edits tags, repairs garbled Cyrillic; needs firmware 1.6.2 | — |
 | Headphones | six sounds to check headphones with | — |
 | Statistics | how much, what and when you listened | — |
 | Metronome | 30 to 250 beats a minute, accents, tap tempo | — |
@@ -75,7 +75,7 @@ Hold the player upright or on its side. There are save states, and the games' ow
 
 ![Covers and headphones](screenshots/1.6/en/covers.png)
 
-"Find cover" is in the menu of a track, on the Now Playing screen and in lists, and in the menu of an album. The plugin searches Deezer and iTunes; the picture you choose goes into the album's folder and shows up in the player at once. Tags can be edited for one track or a whole folder, and filled in from the internet or from the names of files.
+"Find cover" is in the menu of a track, on the Now Playing screen and in lists, and in the menu of an album. The plugin searches Deezer and iTunes; the picture you choose goes into the album's folder and shows up in the player at once. "Find lyrics" in the same menu looks for the words of a song on LRCLIB, line by line where it has them so; on the plugin's page lyrics can be found for a whole folder or for the whole card at once. Tags can be edited for one track or a whole folder, and filled in from the internet or from the names of files.
 
 **Statistics**
 

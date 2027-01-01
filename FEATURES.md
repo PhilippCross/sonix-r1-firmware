@@ -52,6 +52,11 @@
   WAV, AIFF, DSF. A write that is cut off anywhere leaves the file as it was, or is undone
   when the plugin is opened next. `tests/tags_test.py`, `SONIX_UI_TEST_PLUGINS_OWN=tags`
   with `tools/covers_mock.py`.
+- **Find lyrics** (Tags 1.1.0) in the menu of a track: what LRCLIB has, recordings of the same
+  length first, a look at the words before they are saved as `<track>.lrc`; words of a
+  recording of another length are saved without their times. For a folder or for the whole card
+  all tracks without lyrics are found and looked up one after another; only those are taken
+  whose artist and title are the same. `tests/tags_words_test.py`.
 - **Headphones**: left and right, phase, all frequencies, bass, balance of the sides, noise.
   `tests/phones_test.c`, `SONIX_UI_TEST_PLUGINS_OWN=phones`.
 - For plugins: lines of their own in the menu of a track (`track`), pictures from an address

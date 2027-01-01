@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The catalogues of music the plugin "tags" asks, for the tests. Local only.
+"""The catalogues of music and of lyrics the plugin "tags" asks, for the tests. Local only.
 
     covers_mock.py PORT
 
-With SONIX_HTTP_INSTEAD="PORT api.deezer.com itunes.apple.com cdn.covers.test" a player
+With SONIX_HTTP_INSTEAD="PORT api.deezer.com itunes.apple.com cdn.covers.test lrclib.net" a player
 built for the computer asks here for /host/path. What is asked is printed, a line each.
 """
 import io
@@ -59,6 +59,28 @@ def fits(words, at, title=""):
     return all(word in text for word in words.lower().split())
 
 
+# title, artist, album, seconds, whether it has times, the words; None: nothing to sing
+NIGHT = ["За окном бегут огни", "Мимо станций и полей", "Мы в купе опять одни", "С каждой верстой веселей", "", "Ночной экспресс", "Летит вперёд", "Ночной экспресс", "Никого не ждёт", "", "Проводница носит чай", "Звон стаканов, стук колёс", "Ты меня не забывай", "Даже если не всерьёз", "", "Ночной экспресс", "Летит вперёд", "Ночной экспресс", "Никого не ждёт"]
+TRAM = ["Последний трамвай", "Ушёл без меня", "Иду по рельсам", "Догоняю себя", "", "Фонари считают шаги", "До рассвета далеко", "Подожди, не уходи", "Станет на душе легко"]
+LYRICS = [
+    ("Ночной экспресс", "Северный мост", "Ночной экспресс", 30, True, NIGHT),
+    ("Ночной экспресс", "Северный мост", "Ночной экспресс (Концерт в депо)", 58, True, NIGHT + ["", "Спасибо, депо!"]),
+    ("Ночной экспресс", "Северный мост", "Ночной экспресс и другие песни", 31, False, NIGHT),
+    ("Последний трамвай", "Северный мост", "Ночной экспресс", 30, True, TRAM),
+    ("Проводница", "Северный мост", "Ночной экспресс (Концерт в депо)", 64, True, NIGHT[10:14]),
+    ("Станция Дальняя", "Северный мост", "Ночной экспресс", 30, False, None),
+    ("Берег", "Тихая река", "Берег", 30, False, ["Лодка у причала", "Вечер у воды"]),
+]
+
+
+def lyrics(at):
+    title, artist, album, seconds, timed, words = LYRICS[at]
+    step = seconds / (len(words) + 2) if words else 0
+    return {"id": at + 1, "name": title, "trackName": title, "artistName": artist, "albumName": album, "duration": float(seconds), "instrumental": words is None,
+            "plainLyrics": "\n".join(words) if words else None,
+            "syncedLyrics": "\n".join(f"[{int(step * (i + 1)) // 60:02}:{step * (i + 1) % 60:05.2f}] {line}".rstrip() for i, line in enumerate(words)) if words and timed else None}
+
+
 def deezer_cover(at):
     return f"https://cdn.covers.test/cover/{at}/250x250-000000-80-0-0.jpg"
 
@@ -95,6 +117,13 @@ class Handler(BaseHTTPRequestHandler):
         elif host == "api.deezer.com" and path.startswith("track/"):
             at, n = divmod(int(path.split("/")[1]) - 1000, 100)
             return self.say(json.dumps({"title": ALBUM[at][4][n], "track_position": n + 1, "disk_number": 1, "release_date": f"{ALBUM[at][2]}-03-01", "artist": {"name": ALBUM[at][0]}, "album": deezer_album(at)}).encode())
+        elif host == "lrclib.net" and path == "api/get":
+            like = [at for at, one in enumerate(LYRICS) if (one[0].lower(), one[1].lower()) == (ask["track_name"].lower(), ask["artist_name"].lower()) and abs(one[3] - float(ask.get("duration", one[3]))) <= 2]
+            return self.say(json.dumps(lyrics(like[0])).encode()) if like else self.send_error(404)
+        elif host == "lrclib.net" and path == "api/search":
+            text = [(f"{one[0]} {one[1]} {one[2]}".lower(), one[0].lower(), one[1].lower()) for one in LYRICS]
+            said = [ask.get(k, "").lower().split() for k in ("q", "track_name", "artist_name")]
+            return self.say(json.dumps([lyrics(at) for at, of in enumerate(text) if all(word in where for where, words in zip(of, said) for word in words)]).encode())
         elif host == "itunes.apple.com":
             return self.say(b'{"resultCount": 0, "results": []}')
         else:
