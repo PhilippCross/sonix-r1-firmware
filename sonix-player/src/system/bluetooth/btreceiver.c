@@ -9,6 +9,8 @@
 #include "src/system/core/utils.h"
 
 #include <alsa/asoundlib.h>
+#include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -81,9 +83,9 @@ static bool running;
 // How many capture threads are alive, not whether one is. Leaving the mode
 // tells the thread to stop but does not wait for it -- the wait would be a read
 // long, on the interface thread -- so entering again a moment later finds the
-// previous one still winding down. It is allowed to: the new session takes a
-// number of its own, and the old thread finds its number is no longer the
-// current one and leaves without touching anything.
+// previous one still winding down. The new session takes a number of its own and
+// waits for it (wait_for_the_last); the old thread finds its number is no longer
+// the current one and leaves without touching what the page sees.
 static int threads_alive;
 static unsigned session_id;
 static btreceiver_state_t state;
@@ -152,22 +154,26 @@ unsigned btreceiver_serial(void) {
 // than a mode that never starts. True when bluealsa actually answered AFTER
 // being asked; false when the numbers below are a guess.
 //
-// The serial is what makes "after" mean anything. Reading the cache straight
-// after asking returns whatever was already in it, and at a codec change that is
-// the format of the transport that has just been torn down. A PCM opened on
-// those numbers does not fail: it succeeds and then never carries a frame.
-static bool read_stream_info(bt_stream_t *out, unsigned *serial_out) {
+// Reading the cache straight after asking returns whatever was already in it, and
+// at a codec change that is the format of the transport that has just been torn
+// down. A PCM opened on those numbers does not fail: it succeeds and then never
+// carries a frame. So the answer has to be one that came after the question, and
+// one that nothing has been announced since; otherwise it is asked for again.
+static bool read_stream_info(bt_stream_t *out) {
 	memset(out, 0, sizeof(*out));
-	unsigned before = bluetooth_receiver_stream_serial();
+	unsigned before = bluetooth_receiver_answers();
 	bluetooth_refresh_receiver();
 
 	for (int waited = 0; waited < INFO_WAIT_MS; waited += INFO_POLL_MS) {
 		usleep(INFO_POLL_MS * 1000);
-		unsigned answered = bluetooth_receiver_stream_serial();
-		if (answered != before && bluetooth_receiver_stream(out) && out->rate > 0) {
-			if (serial_out) {
-				*serial_out = answered;
-			}
+		unsigned answered = bluetooth_receiver_answers();
+		if (answered == before) {
+			continue;
+		}
+		if (!bluetooth_receiver_current()) {
+			before = answered;
+			bluetooth_refresh_receiver();
+		} else if (bluetooth_receiver_stream(out) && out->rate > 0) {
 			return true;
 		}
 	}
@@ -177,9 +183,6 @@ static bool read_stream_info(bt_stream_t *out, unsigned *serial_out) {
 	out->rate = FALLBACK_RATE;
 	out->channels = FALLBACK_CHANNELS;
 	out->bits = FALLBACK_BITS;
-	if (serial_out) {
-		*serial_out = bluetooth_receiver_stream_serial();
-	}
 	return false;
 }
 
@@ -197,6 +200,14 @@ static void publish_format(const char *device, const bt_stream_t *info) {
 // ---------------------------------------------------------------------------
 // the capture loop
 // ---------------------------------------------------------------------------
+
+// True while this visit to the mode is still the current one.
+static bool session_live(unsigned session) {
+	pthread_mutex_lock(&lock);
+	bool go = running && session == session_id;
+	pthread_mutex_unlock(&lock);
+	return go;
+}
 
 // Bytes one sample of `bits` takes up inside a frame. The 24-bit case is the one
 // to get wrong: the width says 24, the container it travels in is 32, and every
@@ -236,12 +247,59 @@ static snd_pcm_t *open_capture(const char *mac, unsigned rate, unsigned channels
 		snd_pcm_close(pcm);
 		return NULL;
 	}
+	// Reads do not wait from here on; wait_frames() does, and only so long.
+	snd_pcm_nonblock(pcm, 1);
 	return pcm;
 }
 
-// How often the loop asks bluealsa what it is decoding, to notice a change the
-// ALSA handle has not reported yet.
-#define WATCH_MS 1000
+// How long the loop waits for frames before it looks around: whether the mode is
+// still on, whether the stream has become another.
+//
+// A read that waits by itself is not woken by any of that. A sender that goes quiet
+// without closing its stream -- a phone out of reach, a codec change that left the
+// old handle standing -- kept it waiting for ever, and the questions below stood
+// behind it in the same loop.
+#define READ_WAIT_MS 200
+#define SPURIOUS_SLEEP_US (5 * 1000)
+
+// 1 when there are frames, 0 when there are none yet, an error when the PCM is no
+// more. One poll() and not snd_pcm_wait(), for the reason pcm_wait_bluetooth() in
+// audio.c gives: that one polls again and again on a readiness that is not frames.
+static int wait_frames(snd_pcm_t *pcm, int timeout_ms) {
+	struct pollfd fds[8];
+	int count = snd_pcm_poll_descriptors_count(pcm);
+	if (count > 0 && count <= (int)(sizeof(fds) / sizeof(fds[0]))) {
+		count = snd_pcm_poll_descriptors(pcm, fds, (unsigned)count);
+	} else {
+		count = 0;
+	}
+	if (count <= 0) {
+		usleep(SPURIOUS_SLEEP_US);
+		return 0;
+	}
+	if (poll(fds, (nfds_t)count, timeout_ms) <= 0) {
+		return 0;
+	}
+	unsigned short ready = 0;
+	int err = snd_pcm_poll_descriptors_revents(pcm, fds, (unsigned)count, &ready);
+	if (err < 0) {
+		return err;
+	}
+	if (ready & (POLLERR | POLLNVAL)) {
+		return -EIO;
+	}
+	if (ready & POLLIN) {
+		return 1;
+	}
+	usleep(SPURIOUS_SLEEP_US);
+	return 0;
+}
+
+// How often the loop looks whether the stream is still what this session was opened
+// for. Looking is free: a signal says when something about it has moved, and only
+// then is bluealsa asked. The other number is for a signal that got lost.
+#define WATCH_MS 250
+#define WATCH_ASK_MS 10000
 
 // A read that fails, recovers and still brings nothing, this many times in a
 // row, is not a sender pausing between tracks: it is a PCM that is not there
@@ -274,8 +332,10 @@ static session_t capture_session(const char *mac, const char *name, bool may_gue
 	*heard_out = false;
 
 	bt_stream_t info;
-	unsigned info_serial = 0;
-	bool told = read_stream_info(&info, &info_serial);
+	bool told = read_stream_info(&info);
+	if (!session_live(session)) {
+		return SESSION_OVER; // left while it was being asked: nothing is opened for it
+	}
 	if (!told && !may_guess) {
 		return SESSION_NO_PCM;
 	}
@@ -342,15 +402,14 @@ static session_t capture_session(const char *mac, const char *name, bool may_gue
 
 	bool again = false;
 	bool heard = false;
+	bool said_ready = false;
 	int empty = 0;
 	uint32_t began = now_ms();
 	uint32_t watched = now_ms();
+	uint32_t asked = watched;
 
 	for (;;) {
-		pthread_mutex_lock(&lock);
-		bool go = running && session == session_id;
-		pthread_mutex_unlock(&lock);
-		if (!go) {
+		if (!session_live(session)) {
 			break;
 		}
 
@@ -358,20 +417,21 @@ static session_t capture_session(const char *mac, const char *name, bool may_gue
 		// handle. Changing codec on the phone is a new transport and a new PCM
 		// object: the old handle is left pointing at something that is not
 		// there, and whether it says so or simply waits is not a thing to rely
-		// on. So the question is asked outright, once a second.
+		// on.
 		//
-		// Only an answer NEWER than the one this session opened with counts:
-		// one second after a reopen the cache still holds the format from
-		// before the change, and comparing against that would tear the
-		// session down a second after it started, for ever, in silence.
+		// Only an answer that is still current counts. Until the worker has read
+		// the new one the cache holds the format from before the change, and
+		// comparing against that would tear the session down as soon as it
+		// started, for ever, in silence.
 		if (now_ms() - watched >= WATCH_MS) {
 			watched = now_ms();
 			bt_stream_t now;
-			bluetooth_refresh_receiver();
-			unsigned answered = bluetooth_receiver_stream_serial();
-			if (answered != info_serial && bluetooth_receiver_stream(&now) && now.rate > 0 &&
-				(now.rate != rate || now.channels != channels || now.bits != in_bits ||
-				 strcmp(now.codec, info.codec) != 0)) {
+			if (!bluetooth_receiver_current() || watched - asked >= WATCH_ASK_MS) {
+				asked = watched;
+				bluetooth_refresh_receiver();
+			} else if (bluetooth_receiver_stream(&now) && now.rate > 0 &&
+					   (now.rate != rate || now.channels != channels || now.bits != in_bits ||
+						strcmp(now.codec, info.codec) != 0)) {
 				fprintf(stderr, "btreceiver: the sender moved to %s %u Hz %u bit; opening it again\n",
 						now.codec[0] ? now.codec : "?", now.rate, now.bits);
 				again = true;
@@ -391,6 +451,18 @@ static session_t capture_session(const char *mac, const char *name, bool may_gue
 		}
 
 		snd_pcm_sframes_t got = snd_pcm_readi(pcm, chunk, CHUNK_FRAMES);
+		if (got == 0 || got == -EAGAIN) {
+			if (said_ready) {
+				usleep(SPURIOUS_SLEEP_US); // the poll and the read do not agree
+			}
+			int ready = wait_frames(pcm, READ_WAIT_MS);
+			said_ready = ready > 0;
+			if (ready >= 0) {
+				continue;
+			}
+			got = ready;
+		}
+		said_ready = false;
 		if (got < 0) {
 			// An overrun or a suspend is recoverable and common: the sender
 			// pauses between tracks and nothing arrives for a moment.
@@ -408,13 +480,14 @@ static session_t capture_session(const char *mac, const char *name, bool may_gue
 			again = true;
 			break;
 		}
-		if (got == 0) {
-			continue;
-		}
 		empty = 0;
 		heard = true;
 
 		pthread_mutex_lock(&lock);
+		if (!running || session != session_id) {
+			pthread_mutex_unlock(&lock);
+			break; // left during the read: these frames are nobody's
+		}
 		bool was = sounding();
 		last_frame_ms = now_ms();
 		if (!was) {
@@ -440,9 +513,13 @@ static session_t capture_session(const char *mac, const char *name, bool may_gue
 					wide[i] = (int32_t)((uint32_t)src[i] << 8);
 				}
 			}
-			audio_external_write(wide, (int)got);
-		} else {
-			audio_external_write(chunk, (int)got);
+		}
+		// An output that has gone is looked for by the write itself. One that
+		// somebody has closed is not this session's any more.
+		if (audio_external_write(widen ? (const void *)wide : chunk, (int)got) <= 0 && !audio_external_begun()) {
+			fprintf(stderr, "btreceiver: the output was closed under the stream; opening it again\n");
+			again = true;
+			break;
 		}
 	}
 
@@ -505,12 +582,21 @@ static bool still_there(char *mac, size_t mac_size, char *name, size_t name_size
 	return true;
 }
 
-// True while this visit to the mode is still the current one.
-static bool session_live(unsigned session) {
-	pthread_mutex_lock(&lock);
-	bool go = running && session == session_id;
-	pthread_mutex_unlock(&lock);
-	return go;
+// Leaving the mode does not wait for the thread, so coming back a moment later
+// finds the last one still at work, and what it does on its way out is close the
+// output: under the session that has just opened it, had that one not waited.
+#define HANDOVER_MS 5000
+
+static void wait_for_the_last(unsigned session) {
+	for (int waited = 0; waited < HANDOVER_MS && session_live(session); waited += 20) {
+		pthread_mutex_lock(&lock);
+		bool alone = threads_alive == 1;
+		pthread_mutex_unlock(&lock);
+		if (alone) {
+			return;
+		}
+		usleep(20 * 1000);
+	}
 }
 
 #define SENDER_POLL_MS 200
@@ -570,6 +656,11 @@ static void *capture_worker(void *arg) {
 		thread_be_realtime("btreceive", rt);
 	} else {
 		thread_be_background("btreceive");
+	}
+
+	wait_for_the_last(session);
+	if (!session_live(session)) {
+		goto done;
 	}
 
 	char mac[BT_MAC_MAX];
@@ -709,6 +800,7 @@ bool btreceiver_start(void) {
 
 	pthread_mutex_lock(&lock);
 	memset(&state, 0, sizeof(state));
+	last_frame_ms = 0; // the last visit's: nothing of this one has been heard
 	state.active = true;
 	running = true;
 	unsigned mine = ++session_id;
@@ -782,7 +874,7 @@ bool btreceiver_key(btreceiver_key_t key) {
 		//
 		// The sender's AVRCP status is the only reliable answer. The stream
 		// itself is not one: a sender that pauses simply stops sending, and a
-		// PCM that is not being fed does not fail -- snd_pcm_readi waits -- so
+		// PCM that is not being fed does not fail, it only brings nothing -- so
 		// nothing would ever move the flag back.
 		bool playing = bluetooth_receiver_playing();
 		bluetooth_receiver_command(playing ? "Pause" : "Play");

@@ -85,8 +85,8 @@ FF_LIBS := libavformat libavcodec libswresample libavutil
 EXTRA_video_host := $(shell pkg-config --cflags $(FF_LIBS) 2>/dev/null)
 EXTRA_video_device := -isystem $(FFMPEG)/include
 video_FILES := video_page video_play LICENSE.txt
-video_page_SRC := video/page.c video/notes.c video/psp.c sdk/common.c
-video_play_SRC := video/play.c video/film.c video/paint.c video/subs.c video/notes.c video/psp.c $(SDK)
+video_page_SRC := video/page.c video/shelf.c video/notes.c video/psp.c sdk/common.c
+video_play_SRC := video/play.c video/film.c video/paint.c video/subs.c video/shelf.c video/notes.c video/psp.c $(SDK)
 video_play_host_LIBS := $(shell pkg-config --libs $(FF_LIBS) 2>/dev/null)
 video_play_device_LIBS := $(FF_LIBS:lib%=$(FFMPEG)/lib/lib%.a) -lm
 

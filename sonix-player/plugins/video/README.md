@@ -5,7 +5,8 @@ Two programs. `video_page` is the list; `video_play` is the film's screen, and, 
 
 | | |
 | --- | --- |
-| `page.c` | the list: which files are films, their folders, what is to be gone on with |
+| `page.c` | the list: what is to be gone on with, the series, the films |
+| `shelf.c` | which files are films, which of them belong together, what comes after which |
 | `notes.c` | what is remembered of every film: its size, length, how far it was watched |
 | `psp.c` | a PSP's file is called M4V00001.MP4 and has its name inside |
 | `play.c` | the screen: buttons, fingers, subtitles, when which picture is drawn |
@@ -16,9 +17,26 @@ Two programs. `video_page` is the list; `video_play` is the film's screen, and, 
 | `ffmpeg-r1.patch` | what is changed in it: H.264 for this processor |
 
 Films are looked for in `Video`, `Videos`, `Movies`, `Films`, `Видео`, `Фильмы` and a PSP's
-`MP_ROOT`, and in the root of the card itself. For each folder of the card the list opens
+`MP_ROOT`, and in the root of the card itself. For each page of its own the list opens
 the files it does not know yet, a few at a time, and keeps what it learned in
 `.local/plugin-data/video/films`, with a small picture of each in `posters`.
+
+## Series
+
+- **A folder is a series**, and a folder in it is a season. A folder with one film in it is a
+  film. The folders a PSP makes by itself, `100MNV01`, are none.
+- **Films in no folder are gathered** when they are called the same and have different numbers:
+  `Naruto - 01`, `[Group]_Naruto_[02]_[720p]`, `Show.S01E02.Title`, `Мост 3 серия`. A name may
+  have several numbers. Which one is the part's is told by the others: with what stands before
+  it there are the most of them. Years are none. The switch is in the settings.
+- **A part is shown as "Серия 2 · Title"**, without the name that all have, the size and the
+  codec, where most of a folder's files are of that name; otherwise as its file is named.
+  `01-04` is "Серия 1–4". Of a folder's name the `[Group]`, `(PSP)` and `720p` are left out.
+- **What to go on with** is the part left in the middle, or the one after the last that was
+  seen: of the same folder, then of a folder called the same but for its number, "Season 2".
+  A film left with less than six hundredths to go, and three minutes at most, has been seen.
+- **At the end** the next one is offered and waits for a finger. It is played by the same
+  program: the sound stays open at the rate it was opened for.
 
 ## Why it is made this way
 
@@ -89,6 +107,9 @@ linked with it statically: to put another ffmpeg into it, run the script with th
 
 ## Trying it
 
+- `tests/film_shelf_test.c` has files named in all the ways people do and says what belongs
+  together; `tests/film_pages_test.py` says what the list shows for a card with some of them
+  watched. Both take a second.
 - `tests/film_make.c` makes films with a number on every picture, a white one and a beep at
   every second; `tests/film_probe.c` plays one without the player and measures how far
   picture and sound are apart.

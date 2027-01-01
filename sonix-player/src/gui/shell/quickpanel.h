@@ -13,8 +13,9 @@
 void quickpanel_init(gui_config_t *cfg);
 void quickpanel_open(void);
 
-// True while something else owns the device (USB DAC mode, Wi-Fi transfer) and
-// the control centre must stay shut.
+// True while the recovery is being prepared: the control centre stays shut. In the
+// modes that own the player -- USB DAC, Wi-Fi transfer, the Bluetooth receiver -- it
+// opens, and the buttons that would end the mode wait.
 bool quickpanel_blocked(void);
 void quickpanel_close(void);
 bool quickpanel_is_open(void);

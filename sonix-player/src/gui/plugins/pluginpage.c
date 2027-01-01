@@ -57,6 +57,7 @@ typedef struct {
 	char *page; // as the plugin wrote it, NULL until it did
 	int scroll;
 	int seconds; // what it asked for to be made again in, 0: as any
+	bool old;	 // something was changed on a page after it, which may show here
 } view_t;
 
 typedef struct {
@@ -75,7 +76,6 @@ static int depth = -1;
 static bool visiting; // opened on one of its pages from somewhere else
 static unsigned ticket;
 static bool busy, stale, to_top;
-static bool changed_there; // something was switched on the page that is being left
 static char field_open[OPEN_SIZE], gear_open[OPEN_SIZE], value_open[OPEN_SIZE];
 static int value_seconds;
 static lv_timer_t *again_timer; // for a page that asks to be fetched once more
@@ -91,6 +91,12 @@ static bool dragged(void) { return player_sheet_drag_active() || switcher_back_d
 static void view_clear(view_t *view) {
 	free(view->page);
 	memset(view, 0, sizeof(*view));
+}
+
+// All the pages one goes back to from here are made again then.
+static void before_it_old(void) {
+	for (int i = 0; i < depth; i++)
+		views[i].old = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -314,6 +320,7 @@ static void screen_cb(lv_event_t *e) {
 	if (dragged() || !item_says((int)(intptr_t)lv_event_get_user_data(e), "screen", argument, sizeof(argument)))
 		return;
 	stale = true; // it may have left something behind: how far a film was watched
+	before_it_old();
 	screenpage_open(plugin_id, plugin_name, argument);
 }
 
@@ -948,8 +955,9 @@ static void load_as(const char *instead, const char *input, int seconds) {
 	}
 	view_t *view = &views[depth];
 	view->scroll = view->page ? lv_obj_get_scroll_y(column) : 0;
-	stale = false;
-	changed_there = changed_there || instead;
+	stale = view->old = false;
+	if (instead)
+		before_it_old();
 	snprintf(job->id, sizeof(job->id), "%s", plugin_id);
 	snprintf(job->open, sizeof(job->open), "%s", instead ? instead : view->open);
 	snprintf(job->input, sizeof(job->input), "%s", input ? input : view->input);
@@ -1009,10 +1017,7 @@ static bool back(void) {
 		paint();
 	else
 		load(NULL);
-	// What was changed on the page left may show on this one.
-	bool again = views[depth].page && changed_there;
-	changed_there = false;
-	if (again)
+	if (views[depth].page && views[depth].old)
 		load(NULL);
 	return true;
 }

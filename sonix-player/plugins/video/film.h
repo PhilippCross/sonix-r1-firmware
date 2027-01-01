@@ -44,6 +44,7 @@ typedef struct {
 } film_info_t;
 
 film_trouble_t film_open(const char *path, film_info_t *info);
+void film_rate(int rate);	   // of the sound, when it was opened for another film already
 bool film_fits(void);		   // the larger ones may take more memory than there is
 void film_start(int64_t from); // after sonix_open(); it does not run yet
 void film_close(void);

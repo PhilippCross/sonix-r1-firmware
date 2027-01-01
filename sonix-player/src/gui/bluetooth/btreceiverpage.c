@@ -27,8 +27,15 @@ static lv_obj_t *device_label;
 static lv_obj_t *status_label;
 static lv_obj_t *title_label;
 static lv_timer_t *poll_timer;
-static unsigned last_serial = (unsigned)-1;
-static lv_color_t status_normal_color;
+
+// What the page was last drawn for, each thing on its own: added up, a stream that
+// falls silent and a counter that moves at the same time make the same sum.
+typedef struct {
+	unsigned receiver, devices, stream, track;
+	bool streaming;
+} drawn_t;
+static drawn_t drawn;
+static bool draw_again = true;
 
 // ---------------------------------------------------------------------------
 
@@ -42,21 +49,27 @@ static void format_rate(unsigned rate, char *out, size_t size) {
 	}
 }
 
+// A label set to the text it has is laid out and painted again all the same.
+static void say(lv_obj_t *label, const char *text) {
+	if (strcmp(lv_label_get_text(label), text) != 0) {
+		lv_label_set_text(label, text);
+	}
+}
+
 static void refresh(void) {
 	btreceiver_state_t st;
 	btreceiver_get_state(&st);
 
-	lv_obj_set_style_text_color(status_label, status_normal_color, 0);
-
-	lv_obj_set_hidden(title_label, true);
-
 	if (st.error[0]) {
-		lv_label_set_text(device_label, st.device);
-		lv_label_set_text(format_label, "");
-		lv_label_set_text(status_label, st.error);
+		lv_obj_set_hidden(title_label, true);
+		say(device_label, st.device);
+		say(format_label, "");
+		say(status_label, st.error);
 		lv_obj_set_style_text_color(status_label, lv_color_make(224, 27, 36), 0);
 		return;
 	}
+	// Back to the theme's own, whichever theme it is by now.
+	lv_obj_remove_local_style_prop(status_label, LV_STYLE_TEXT_COLOR, 0);
 
 	if (!st.active) {
 		// Asked now, not remembered. The name the mode last ran with belongs to
@@ -64,14 +77,14 @@ static void refresh(void) {
 		// has gone, and showing it would read as one that is arriving.
 		char name[BT_NAME_MAX];
 		bool source = bluetooth_receiver_device(NULL, 0, name, sizeof(name));
-		lv_label_set_text(device_label, source ? name : "");
-		lv_label_set_text(format_label, "");
-		lv_label_set_text(status_label,
-						  source ? tr("btreceiver_connecting") : tr("btreceiver_no_source_note"));
+		lv_obj_set_hidden(title_label, true);
+		say(device_label, source ? name : "");
+		say(format_label, "");
+		say(status_label, source ? tr("btreceiver_connecting") : tr("btreceiver_no_source_note"));
 		return;
 	}
 
-	lv_label_set_text(device_label, st.device);
+	say(device_label, st.device);
 
 	// The codec and the rate, which is the whole of what this page is for: the
 	// sender chose both and this is the only place the choice is visible.
@@ -83,7 +96,7 @@ static void refresh(void) {
 	} else {
 		snprintf(text, sizeof(text), "%s", rate);
 	}
-	lv_label_set_text(format_label, text);
+	say(format_label, text);
 
 	// What the sender says it is playing, when it says anything. A phone
 	// streaming from a music app names the track over AVRCP; a laptop sending
@@ -91,22 +104,22 @@ static void refresh(void) {
 	// what the stream is doing.
 	bt_track_t track;
 	if (st.streaming && bluetooth_receiver_track(&track) && track.title[0]) {
-		lv_label_set_text(title_label, track.title);
+		say(title_label, track.title);
 		lv_obj_set_hidden(title_label, false);
 
 		// Artist and album on one line, with whichever of them there is.
 		char line[sizeof(track.artist) + sizeof(track.album) + 8];
 		if (track.artist[0] && track.album[0]) {
-			snprintf(line, sizeof(line), "%s  --  %s", track.artist, track.album);
+			snprintf(line, sizeof(line), "%s · %s", track.artist, track.album);
 		} else {
 			snprintf(line, sizeof(line), "%s", track.artist[0] ? track.artist : track.album);
 		}
-		lv_label_set_text(status_label, line);
+		say(status_label, line);
 		return;
 	}
 
 	lv_obj_set_hidden(title_label, true);
-	lv_label_set_text(status_label, st.streaming ? tr("btreceiver_playing") : tr("btreceiver_waiting"));
+	say(status_label, st.streaming ? tr("btreceiver_playing") : tr("btreceiver_waiting"));
 }
 
 static bool leaving;
@@ -146,21 +159,20 @@ static void poll_cb(lv_timer_t *timer) {
 		return;
 	}
 	start_if_sender();
-	// The codec can be renegotiated mid-stream and the Bluetooth serial moves
-	// when it is, so both serials count. The stream falling silent counts too
-	// and has no serial of its own: nothing runs when frames stop arriving, so
-	// there is nobody to bump one. It is read here instead.
-	btreceiver_state_t st;
-	btreceiver_get_state(&st);
-	// The metadata has its own counter, bumped by the sender's announcement
-	// rather than by anything here, and it is carried in the receiver's stream
-	// serial: without it a track change on the phone would not redraw the page.
-	unsigned now = btreceiver_serial() + bluetooth_devices_serial() + bluetooth_receiver_stream_serial() +
-				   (st.streaming ? 1u : 0u);
-	if (now == last_serial) {
+	// The stream falling silent has no serial of its own: nothing runs when frames
+	// stop arriving, so there is nobody to bump one. It is read here instead.
+	const drawn_t now = {
+		.receiver = btreceiver_serial(),
+		.devices = bluetooth_devices_serial(),
+		.stream = bluetooth_receiver_stream_serial(),
+		.track = bluetooth_receiver_track_serial(),
+		.streaming = btreceiver_is_streaming(),
+	};
+	if (!draw_again && now.receiver == drawn.receiver && now.devices == drawn.devices && now.stream == drawn.stream && now.track == drawn.track && now.streaming == drawn.streaming) {
 		return;
 	}
-	last_serial = now;
+	draw_again = false;
+	drawn = now;
 	refresh();
 }
 
@@ -232,7 +244,7 @@ static void leave_async(void *user) {
 static void really_leave(void *user) {
 	(void)user;
 	btreceiver_stop();
-	last_serial = (unsigned)-1;
+	draw_again = true;
 	refresh();
 	leaving = true;
 	lv_async_call(leave_async, NULL);
@@ -262,7 +274,7 @@ static void loaded_cb(lv_event_t *e) {
 	// list page, which this page is opened on top of -- so the receiver was
 	// up and nobody could see it.
 	bluetooth_set_visibility(BT_VISIBILITY_RECEIVER, true);
-	last_serial = (unsigned)-1;
+	draw_again = true;
 	// Arriving is the switch: there is nothing else this page does, so a toggle
 	// on it would only repeat what opening it already said.
 	started_for[0] = '\0';
@@ -346,7 +358,6 @@ void btreceiverpage_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_font(status_label, &font_ui_22, 0);
 	lv_obj_set_style_margin_top(status_label, 10, 0);
 	lv_label_set_text(status_label, "");
-	status_normal_color = lv_obj_get_style_text_color(status_label, LV_PART_MAIN);
 
 	lv_obj_add_event_cb(btreceiverpage_screen, loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
 	lv_obj_add_event_cb(btreceiverpage_screen, unloaded_cb, LV_EVENT_SCREEN_UNLOADED, NULL);

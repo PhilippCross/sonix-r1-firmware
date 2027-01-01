@@ -10,6 +10,7 @@
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/library/audiobooks.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/settings/ccsettings.h"
 #include "src/gui/settings/musicsettings.h"
 #include "src/gui/settings/settings.h"
 #include "src/gui/shell/confirm.h"
@@ -71,7 +72,12 @@
 //
 // The first eight buttons show; with more in the panel (Settings > More >
 // Control centre arranges up to sixteen), a handle under the slider stretches
-// the card down to show them, by a drag or a tap.
+// the card down to show them, by a drag or a tap; stretched, it has the way to
+// that page beside the handle.
+//
+// Over the page of a mode that owns the player -- USB DAC, Wi-Fi transfer, the
+// Bluetooth receiver -- the card comes down as well, with the brightness and
+// what does not end the mode (see button_waits).
 //
 // The 1.2.5 panel's second card -- the track playing and its transport -- is
 // gone: in 2.0 the mini player is under the card on every page, and the player
@@ -119,6 +125,8 @@
 #define BRIGHT_ROW_GAP 16 // between the slider and the first line of circles, paid
 						  // for by the card's own height
 #define HANDLE_ROOM 24 // added under the slider when the card has a handle
+#define HANDLE_W 160   // what a tap on the handle finds
+#define EDIT_W ((card_w - HANDLE_W) / 2 - CC_PAD) // what the handle leaves of its line, on one side
 
 // How tall a place in the grid is: the circle, the gap under it, and two lines
 // for the name -- two because a name is allowed to break into two. A column
@@ -251,6 +259,7 @@ static lv_obj_t *extra_clip;	// the window the stretch opens, under the first li
 static lv_obj_t *extra_row;		// the rest, inside that window
 static lv_obj_t *bright_row;	// the slider and Settings, above the grid
 static lv_obj_t *expand_handle; // the line under the slider, and a tap target
+static lv_obj_t *edit_btn;		// on that line: the way to the page that arranges the buttons
 static int card_h_rest;			// the card's height with nothing past the eighth
 static int card_h_base;			// the card's height at rest, handle room included
 static int expand_full;			// how far the card stretches; 0 when nothing is past the eighth
@@ -290,16 +299,57 @@ static int parked_y(void) { return -(int)lv_obj_get_style_height(panel, LV_PART_
 // to look like it is switching off rather than resting.
 #define DIM_MAX_OPA 150
 
+// ...and in how many steps it gets there. Each step repaints everything under the
+// card, page and all; between two of them a frame paints the card and the strip
+// its edge has left. Few enough to spare most of the frames, enough that the page
+// goes dark rather than being switched from one shade to another.
+#define DIM_STEPS 6
+
+static int dim_top; // the band starts here and ends at the bottom of the screen
+static int dim_opa; // 0: nothing is darkened
+
+static void dim_draw_cb(lv_event_t *e) {
+	if (!dim_opa) {
+		return;
+	}
+	lv_draw_rect_dsc_t dsc;
+	lv_draw_rect_dsc_init(&dsc);
+	dsc.bg_color = lv_color_black();
+	dsc.bg_opa = (lv_opa_t)dim_opa;
+	const lv_area_t band = {0, dim_top, lv_obj_get_width(dim) - 1, dim_screen_h - 1};
+	lv_draw_rect(lv_event_get_layer(e), &dsc, &band);
+}
+
+static void dim_invalidate(int from, int to) {
+	if (from >= to) {
+		return;
+	}
+	const lv_area_t gone = {0, from, lv_obj_get_width(dim) - 1, to - 1};
+	lv_obj_invalidate_area(dim, &gone);
+}
+
+static void dim_set(int top, int opa) {
+	int was_top = dim_opa ? dim_top : dim_screen_h;
+	int now_top = opa ? top : dim_screen_h;
+	if (opa == dim_opa) {
+		dim_invalidate(LV_MIN(was_top, now_top), LV_MAX(was_top, now_top));
+	} else {
+		dim_invalidate(LV_MIN(was_top, now_top), dim_screen_h);
+	}
+	dim_top = top;
+	dim_opa = opa;
+}
+
 // Darkens what the card has not covered, in step with the card's descent: a band
 // of black from the card's lower edge to the bottom of the screen, at an opacity
 // that grows with how far the card has come down, so the page is barely touched
 // under a card an inch into its pull and properly quiet once it is down.
 //
-// A separate object, and only the band rather than the whole screen: the part
-// behind the card is never seen, yet a full-screen pass would blend it anyway,
-// on every frame of the slide, on a CPU that is also feeding the DAC. What is
-// left to blend is what the pull has uncovered -- nearly the whole screen at the
-// first pixel of a pull, a band above the mini player once the card is down.
+// An object of its own that stands still and draws the band itself: one that was
+// moved and resized with the card's edge had all of it repainted, page included,
+// on every frame of the slide, on a CPU that is also feeding the DAC. And only the
+// band rather than the whole screen: the part behind the card is never seen, yet
+// would be blended anyway.
 //
 // Called wherever the card's edge moves: the animated slide, the finger, the
 // stretch of the card over the page.
@@ -311,7 +361,7 @@ static void dim_update(void) {
 	// a frame behind, and left a bright strip under a card moving up.
 	int bottom = (int)lv_obj_get_style_y(panel, LV_PART_MAIN) + (int)lv_obj_get_style_height(panel, LV_PART_MAIN);
 	if (bottom >= dim_screen_h) {
-		lv_obj_set_hidden(dim, true);
+		dim_set(0, 0);
 		return;
 	}
 	if (bottom < 0) {
@@ -325,12 +375,7 @@ static void dim_update(void) {
 	if (done > reach) {
 		done = reach;
 	}
-	int opa = (DIM_MAX_OPA * done) / reach;
-	if (opa <= 0) {
-		lv_obj_set_hidden(dim, true);
-		return;
-	}
-	lv_obj_set_hidden(dim, false);
+	int step = (DIM_STEPS * done + reach / 2) / reach;
 	// The card's corners are rounded, and its background does not paint the
 	// triangles outside them, so a band starting at the card's bottom edge left
 	// those two triangles at full brightness: bright nicks at the corners of the
@@ -341,9 +386,7 @@ static void dim_update(void) {
 	if (top < 0) {
 		top = 0;
 	}
-	lv_obj_set_y(dim, top);
-	lv_obj_set_height(dim, dim_screen_h - top);
-	lv_obj_set_style_bg_opa(dim, (lv_opa_t)opa, 0);
+	dim_set(top, DIM_MAX_OPA * step / DIM_STEPS);
 }
 
 // ---------------------------------------------------------------------------
@@ -368,6 +411,12 @@ static bool raised_topbar;
 
 static void fit_button_labels(void);
 
+// Three circles say more than what they are: the network, the headphones, and
+// what the sleep timer has left. What each says now, as it was given: the label
+// itself may be holding it cut short.
+enum { LIVE_WIFI, LIVE_BLUETOOTH, LIVE_SLEEP, LIVE_COUNT };
+static char live_name[LIVE_COUNT][96];
+
 // Restores whatever the page underneath had. Called when the card has finished
 // sliding away, not when it starts: the bar has to stay up for the whole slide.
 //
@@ -387,7 +436,7 @@ static void restore_topbar(void) {
 static void hide_when_parked_cb(lv_anim_t *a) {
 	(void)a;
 	if (!panel_open) {
-		lv_obj_set_hidden(dim, true);
+		dim_set(0, 0);
 		lv_obj_set_hidden(veil, true);
 		restore_topbar();
 	}
@@ -419,6 +468,8 @@ static void panel_slide_to(int y, bool animate) {
 // Stretching the card (see the note over quick_row)
 // ---------------------------------------------------------------------------
 
+static void edit_update(void);
+
 static void expand_set(int h) {
 	if (!panel) {
 		return;
@@ -433,6 +484,7 @@ static void expand_set(int h) {
 	lv_obj_set_height(panel, card_h_base + h);
 	lv_obj_set_height(extra_clip, h);
 	lv_obj_set_hidden(extra_clip, h == 0);
+	edit_update();
 	dim_update(); // the card's lower edge moved, so the band under it does too
 }
 
@@ -507,6 +559,13 @@ static void panel_prepare(void) {
 	lv_obj_set_style_bg_color(brightness_slider, sx_pal()->mini_action, LV_PART_INDICATOR);
 	lv_obj_set_style_bg_color(brightness_slider, sx_pal()->mini_action, LV_PART_KNOB);
 
+	// Another language since the card was last down: other names to fit.
+	static char fitted_for[32];
+	if (strcmp(fitted_for, lang_current()) != 0) {
+		snprintf(fitted_for, sizeof(fitted_for), "%s", lang_current());
+		memset(live_name, 0, sizeof(live_name)); // written over by the new language's
+		fit_button_labels();
+	}
 	refresh_audio_buttons();
 
 	// The card always comes in folded.
@@ -528,15 +587,45 @@ static void panel_prepare(void) {
 	topbar_bring_to_front();
 }
 
-// While the device is acting as a USB sound card, a Wi-Fi file server or a
-// Bluetooth receiver it is not playing anything, and those pages are meant to
-// stay in front. The control centre refuses to open instead.
-bool quickpanel_blocked(void) {
-	// The transfer answers with the switch rather than with the server: killing
-	// thttpd takes a moment and the answer about the process is cached on top of
-	// that, so asking the process left the control centre refusing to open for
-	// seconds after the page said the transfer was off.
-	return recovery_prep_active() || usbdac_is_active() || wifitransfer_get_enabled() || btreceiver_is_active();
+bool quickpanel_blocked(void) { return recovery_prep_active(); }
+
+// Whether the device is a USB sound card, a Wi-Fi file server or a Bluetooth
+// receiver just now. It is not playing anything then, and the page it is that on
+// stays in front: leaving the page ends the mode, which that page asks about.
+//
+// The transfer answers with the switch rather than with the server: killing
+// thttpd takes a moment and the answer about the process is cached on top of
+// that, so the process would say "on" for seconds after the page said it was off.
+static bool in_a_mode(void) { return usbdac_is_active() || wifitransfer_get_enabled() || btreceiver_is_active(); }
+
+// What a button may not do over such a page: open another one (nearly every hold
+// does), start something that wants the sound, or take away the radio the mode is
+// carried by. The switches of the sound work as anywhere.
+static bool button_waits(quickpanel_button_t which, bool held) {
+	if (!in_a_mode()) {
+		return false;
+	}
+	switch (which) {
+	case QP_BTN_GAIN:
+	case QP_BTN_LINEOUT:
+		return false; // no page behind these
+	case QP_BTN_MSEB:
+	case QP_BTN_EQ:
+	case QP_BTN_PEQ:
+	case QP_BTN_FADE:
+	case QP_BTN_GAPLESS:
+	case QP_BTN_VOLUME_LIMIT:
+	case QP_BTN_DAC_FILTER:
+		return held;
+	case QP_BTN_WIFI:
+		return held || wifitransfer_get_enabled();
+	case QP_BTN_BLUETOOTH:
+		return held || btreceiver_is_active();
+	case QP_BTN_WIFI_TRANSFER:
+		return held || !wifitransfer_get_enabled(); // off is off, from here too
+	default:
+		return true;
+	}
 }
 
 void quickpanel_open(void) {
@@ -544,7 +633,6 @@ void quickpanel_open(void) {
 		return;
 	}
 	panel_open = true;
-	fit_button_labels(); // the language may be another one by now
 	panel_prepare();
 	lv_obj_set_y(panel, parked_y());
 	dim_update(); // shut again means nothing darkened, whatever the last pull left
@@ -1213,10 +1301,24 @@ const lv_image_dsc_t *quickpanel_button_icon(quickpanel_button_t button) {
 // finger stays on a circle while the card carries both, and a circle keeps its
 // press while the finger leaves it, so either would otherwise end the drag by
 // toggling or by opening a page.
+//
+// So does one the mode the player is in has no place for, with a word about it.
 static void circle_guard_cb(lv_event_t *e) {
 	if (press_dragged) {
 		lv_event_stop_processing(e);
+		return;
 	}
+	bool held = lv_event_get_code(e) == LV_EVENT_LONG_PRESSED;
+	if (!button_waits((quickpanel_button_t)(uintptr_t)lv_event_get_user_data(e), held)) {
+		return;
+	}
+	lv_event_stop_processing(e);
+	if (!held && long_press_consumed) {
+		long_press_consumed = false; // the end of the hold that has already been answered
+		return;
+	}
+	long_press_consumed = held;
+	gui_notify_popup("quickpanel_leave_the_mode_first");
 }
 
 // The names under the circles are one size on the whole card, the largest at which
@@ -1227,19 +1329,35 @@ static const lv_font_t *const NAME_STEPS[] = {&font_ui_20, &font_ui_18, &font_ui
 #define NAME_STEP_COUNT (sizeof(NAME_STEPS) / sizeof(NAME_STEPS[0]))
 static size_t name_step;
 
-static const lv_font_t *name_font(lv_obj_t *label, size_t first) {
+
+// The name of a network or of headphones is as long as somebody made it. It is
+// not followed below this step: two lines of it and dots can be read, four lines
+// of the smallest letters cannot.
+#define NAME_STEP_COUNT_FOREIGN 3
+
+static void fit_button_label(lv_obj_t *label) {
 	// What the card cut short earlier is put back before it is measured:
 	// lv_label_get_text() gives the shortened text, which fits, and the name
 	// would stay "Trans..." for good.
 	lv_label_set_text(label, NULL);
-	return fonts_fit(lv_label_get_text(label), NAME_STEPS + first, NAME_STEP_COUNT - first, cell_w, 2);
-}
-
-static void fit_button_label(lv_obj_t *label) {
-	const lv_font_t *font = name_font(label, name_step);
+	quickpanel_button_t which = (quickpanel_button_t)(uintptr_t)lv_obj_get_user_data(label);
+	const char *text = lv_label_get_text(label);
+	bool foreign = (which == QP_BTN_WIFI || which == QP_BTN_BLUETOOTH) && strcmp(text, tr(button_label[which])) != 0;
+	size_t steps = foreign ? NAME_STEP_COUNT_FOREIGN : NAME_STEP_COUNT;
+	const lv_font_t *font = fonts_fit(text, NAME_STEPS + name_step, steps - name_step, cell_w, 2);
 	if (lv_obj_get_style_text_font(label, 0) != font) {
 		lv_obj_set_style_text_font(label, font, 0);
 	}
+}
+
+static void live_name_set(lv_obj_t *circle, int slot, const char *text) {
+	if (!circle || strcmp(live_name[slot], text) == 0) {
+		return; // said already: written again it would be laid out and painted again
+	}
+	snprintf(live_name[slot], sizeof(live_name[slot]), "%s", text);
+	lv_obj_t *label = lv_obj_get_child(lv_obj_get_parent(circle), 1);
+	lv_label_set_text(label, live_name[slot]);
+	fit_button_label(label);
 }
 
 static void fit_button_labels(void) {
@@ -1254,14 +1372,21 @@ static void fit_button_labels(void) {
 				if (!label) {
 					continue;
 				}
+				// The size is chosen for what the circles are called, not for what
+				// one of them is saying at the moment: it would change with that.
+				const char *name = tr(button_label[(uintptr_t)lv_obj_get_user_data(label)]);
 				if (pass) {
 					fit_button_label(label);
-				} else if (!lv_obj_is_hidden(cell) && name_font(label, 0) != NAME_STEPS[0]) {
+				} else if (!lv_obj_is_hidden(cell) && fonts_fit(name, NAME_STEPS, NAME_STEP_COUNT, cell_w, 2) != NAME_STEPS[0]) {
 					longest = 1;
 				}
 			}
 		}
 		name_step = pass ? name_step : longest;
+	}
+	if (edit_btn) {
+		lv_obj_t *label = lv_obj_get_child(edit_btn, 0);
+		lv_obj_set_style_text_font(label, fonts_fit(lv_label_get_text(label), NAME_STEPS, NAME_STEP_COUNT, EDIT_W - 16, 1), 0);
 	}
 }
 
@@ -1288,8 +1413,8 @@ static lv_obj_t *make_circle_button(lv_obj_t *parent, const lv_image_dsc_t *glyp
 	lv_obj_t *btn = lv_btn_create(cell);
 	lv_obj_remove_style_all(btn);
 	lv_obj_set_event_bubble(btn, true);
-	lv_obj_add_event_cb(btn, circle_guard_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(btn, circle_guard_cb, LV_EVENT_LONG_PRESSED, NULL);
+	lv_obj_add_event_cb(btn, circle_guard_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)which);
+	lv_obj_add_event_cb(btn, circle_guard_cb, LV_EVENT_LONG_PRESSED, (void *)(uintptr_t)which);
 	lv_obj_set_size(btn, SX_CC_BTN, SX_CC_BTN);
 	lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
@@ -1314,6 +1439,7 @@ static lv_obj_t *make_circle_button(lv_obj_t *parent, const lv_image_dsc_t *glyp
 	lv_obj_add_style(label, &sx_style_text2, 0);
 	lv_obj_set_style_text_opa(label, LV_OPA_COVER, 0);
 	lv_label_set_text(label, tr(button_label[which]));
+	lv_obj_set_user_data(label, (void *)(uintptr_t)which);
 
 	return btn;
 }
@@ -1379,6 +1505,17 @@ static void panel_set_color(lv_obj_t *obj, lv_style_prop_t prop, lv_color_t colo
 		lv_obj_set_local_style_prop(obj, prop, (lv_style_value_t){.color = color}, selector);
 }
 
+//
+// What waits for the mode to end is drawn faint: the glyph and the name by their
+// opacity, the circle by its own mix -- blended, so large and so dark a patch comes
+// out green in sixteen bits.
+static void set_faint(lv_obj_t *obj, bool faint) {
+	lv_opa_t opa = faint ? LV_OPA_40 : LV_OPA_COVER;
+	if (obj && lv_obj_get_style_opa(obj, LV_PART_MAIN) != opa) {
+		lv_obj_set_style_opa(obj, opa, 0);
+	}
+}
+
 static void circle_button_set_on(lv_obj_t *btn, bool on) {
 	if (!btn) {
 		return;
@@ -1386,13 +1523,41 @@ static void circle_button_set_on(lv_obj_t *btn, bool on) {
 	lv_obj_t *icon = lv_obj_get_child(btn, 0);
 	const sx_palette_t *p = sx_pal();
 	lv_obj_t *label = lv_obj_get_child(lv_obj_get_parent(btn), 1);
+	bool waits = label && button_waits((quickpanel_button_t)(uintptr_t)lv_obj_get_user_data(label), false);
+	set_faint(icon, waits);
+	set_faint(label, waits);
 	if (label)
 		panel_set_color(label, LV_STYLE_TEXT_COLOR, p->mini_ink, 0);
-	panel_set_color(btn, LV_STYLE_BG_COLOR, on ? p->mini_action : sx_mix(p->mini_ink, p->mini_bg, 16), 0);
+	panel_set_color(btn, LV_STYLE_BG_COLOR, sx_mix(on ? p->mini_action : p->mini_ink, p->mini_bg, on ? (waits ? 40 : 100) : (waits ? 7 : 16)), 0);
 	panel_set_color(btn, LV_STYLE_BG_COLOR, sx_mix(on ? p->mini_action : p->mini_ink, p->mini_bg, on ? 85 : 28), LV_STATE_PRESSED);
 	if (icon) {
 		sx_set_recolor(icon, on ? p->mini_on_action : p->mini_ink);
 	}
+}
+
+// The way to the page that arranges the buttons shows in the second half of the
+// stretch, and comes with it.
+static void edit_update(void) {
+	if (!edit_btn) {
+		return;
+	}
+	int shown = expand_full > 0 && !in_a_mode() ? (2 * expand_h - expand_full) * 255 / expand_full : 0;
+	lv_obj_set_hidden(edit_btn, shown <= 0);
+	if (shown > 0) {
+		lv_obj_set_style_opa(edit_btn, (lv_opa_t)shown, 0);
+	}
+}
+
+// The network the player is on and the headphones it is heard in, by name.
+static void refresh_radio_names(void) {
+	wifi_status_t wifi;
+	wifi_get_status(&wifi);
+	bool on_a_network = wifi_get_enabled() && wifi.state == WIFI_STATE_CONNECTED && wifi.ssid[0];
+	live_name_set(wifi_btn, LIVE_WIFI, on_a_network ? wifi.ssid : tr("qp_label_wifi"));
+
+	bt_device_t device;
+	bool connected = bluetooth_get_enabled() && bluetooth_connected_device(&device) && device.name[0];
+	live_name_set(bt_btn, LIVE_BLUETOOTH, connected ? device.name : tr("qp_label_bluetooth"));
 }
 
 // Whether that timer will actually stop the music: the switch on AND a length
@@ -1444,10 +1609,9 @@ static void refresh_audio_buttons(void) {
 			snprintf(caption, sizeof(caption), "%s", tr(device_state_stop_after() == DEVICE_STATE_STOP_AFTER_ALBUM ? "np_sleep_end_album_short" : "np_sleep_end_short"));
 		else
 			snprintf(caption, sizeof(caption), "%s", tr("qp_label_sleep"));
-		lv_obj_t *name = lv_obj_get_child(lv_obj_get_parent(sleep_music_btn), 1);
-		lv_label_set_text(name, caption);
-		fit_button_label(name); // "end of the album" is longer than "Sleep"
+		live_name_set(sleep_music_btn, LIVE_SLEEP, caption); // "end of the album" is longer than "Sleep"
 	}
+	refresh_radio_names();
 	circle_button_set_on(wifi_transfer_btn, wifitransfer_get_enabled());
 	circle_button_set_on(vlimit_btn, volume_limit_enabled());
 	// The DAC and the filter are ways to a page and a choice, never "on".
@@ -1474,6 +1638,12 @@ static void refresh_audio_buttons(void) {
 		}
 	}
 	circle_button_set_on(gapless_btn, gapless);
+
+	set_faint(settings_icon, in_a_mode());
+	edit_update();
+	if (edit_btn) {
+		panel_set_color(edit_btn, LV_STYLE_TEXT_COLOR, p->mini_ink, 0);
+	}
 }
 
 // After a button has switched something: the circles repaint, and the page
@@ -1819,8 +1989,22 @@ static void open_page_cb(lv_event_t *e) { open_page(lv_event_get_user_data(e)); 
 
 static void settings_clicked_cb(lv_event_t *e) {
 	(void)e;
+	if (in_a_mode()) {
+		gui_notify_popup("quickpanel_leave_the_mode_first");
+		return;
+	}
 	gui_init_rest();
 	open_page(settings_screen);
+	long_press_consumed = false;
+}
+
+static void edit_clicked_cb(lv_event_t *e) {
+	(void)e;
+	if (press_dragged) {
+		return;
+	}
+	gui_init_rest();
+	open_page(ccsettings_screen);
 	long_press_consumed = false;
 }
 
@@ -1902,17 +2086,14 @@ void quickpanel_init(gui_config_t *cfg) {
 	}
 
 	// The darkening, built before the card so that the card draws over it (see
-	// dim_update). Nothing about it is laid out: the card's edge places it, and a
-	// closed card leaves it hidden and at zero opacity.
+	// dim_update). It has the whole screen and nothing of its own on it.
 	dim = lv_obj_create(veil);
 	lv_obj_remove_style_all(dim);
-	lv_obj_set_size(dim, lv_pct(100), 0);
+	lv_obj_set_size(dim, lv_pct(100), lv_pct(100));
 	lv_obj_set_pos(dim, 0, 0);
 	lv_obj_set_scrollable(dim, false);
 	lv_obj_set_clickable(dim, false);
-	lv_obj_set_style_bg_color(dim, lv_color_black(), 0);
-	lv_obj_set_style_bg_opa(dim, 0, 0);
-	lv_obj_set_hidden(dim, true);
+	lv_obj_add_event_cb(dim, dim_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
 
 	// One line of buttons with their names, and the card around two of them,
 	// the slider and the padding.
@@ -2156,6 +2337,23 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_set_flex_flow(extra_row, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_flex_align(extra_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
+	// The way to the page that arranges the buttons, on the handle's line: there
+	// it takes no room from the buttons, which at the largest text have none to
+	// give.
+	edit_btn = lv_button_create(panel);
+	lv_obj_remove_style_all(edit_btn);
+	lv_obj_set_ignore_layout(edit_btn, true);
+	lv_obj_set_size(edit_btn, EDIT_W, HANDLE_ROOM + CC_PAD);
+	lv_obj_align(edit_btn, LV_ALIGN_BOTTOM_RIGHT, 0, CC_BOTTOM_PAD);
+	lv_obj_add_style(edit_btn, &sx_style_press, LV_STATE_PRESSED);
+	lv_obj_set_style_radius(edit_btn, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_event_bubble(edit_btn, true);
+	lv_obj_add_event_cb(edit_btn, edit_clicked_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_t *edit_label = lv_label_create(edit_btn);
+	lv_label_set_text(edit_label, tr("quickpanel_edit"));
+	lv_obj_center(edit_label);
+	lv_obj_set_hidden(edit_btn, true);
+
 	// The handle: a short line in the band under the grid -- the room the
 	// card gains for it and the card's bottom padding -- which travels down
 	// with the edge as the card stretches. The line is what is seen; the strip
@@ -2163,7 +2361,7 @@ void quickpanel_init(gui_config_t *cfg) {
 	expand_handle = lv_obj_create(panel);
 	lv_obj_remove_style_all(expand_handle);
 	lv_obj_set_ignore_layout(expand_handle, true);
-	lv_obj_set_size(expand_handle, 160, HANDLE_ROOM + CC_PAD);
+	lv_obj_set_size(expand_handle, HANDLE_W, HANDLE_ROOM + CC_PAD);
 	lv_obj_align(expand_handle, LV_ALIGN_BOTTOM_MID, 0, CC_BOTTOM_PAD);
 	lv_obj_set_scrollable(expand_handle, false);
 	lv_obj_set_event_bubble(expand_handle, true);

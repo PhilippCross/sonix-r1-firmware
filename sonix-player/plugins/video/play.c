@@ -14,6 +14,7 @@
 #include "notes.h"
 #include "paint.h"
 #include "psp.h"
+#include "shelf.h"
 #include "subs.h"
 #include "texts.h"
 
@@ -24,6 +25,8 @@
 #define TWICE_US 350000			 // two taps
 #define KEEP_EVERY (30 * SECOND) // where it is, to the card
 #define POSTER 168
+#define CREDITS 6				 // hundredths of a film at its end: whoever leaves there has seen it
+#define CREDITS_MOST (180 * SECOND)
 
 #define BLACK 0
 #define WHITE 0xffff
@@ -45,6 +48,7 @@ static bool aimed;
 static bool controls = true;
 static int64_t controls_until;
 static int pressed;
+static bool down;	  // a finger is on the glass
 static bool dragging; // the place is being looked for, with the slider or on the picture
 static int64_t drag_to;
 
@@ -240,6 +244,8 @@ static void controls_show(bool on) {
 static void note_put(bool seen) {
 	if (!note)
 		return;
+	const int64_t left = film.length - film_at();
+	seen = seen || (film.length && left < CREDITS_MOST && left * 100 < film.length * CREDITS);
 	long now = (long)time(NULL), last = 0;
 	for (int i = 0; i < notes_read(); i++)
 		last = note_at(i)->when > last ? note_at(i)->when : last;
@@ -357,7 +363,7 @@ static int64_t by_slider(int x) {
 
 // False when the film is to be left.
 static bool touched(const sonix_event_t *event) {
-	static bool down, slid;
+	static bool slid;
 	static int x0, y0;
 	static int64_t from, tapped;
 	static int tapped_x;
@@ -478,33 +484,55 @@ static int look_into(const char *path, const char *out) {
 	return 0;
 }
 
-int main(int argc, char **argv) {
-	if (argc > 3 && !strcmp(argv[1], "-look"))
-		return look_into(argv[2], argv[3]);
+// A film has ended: what comes after it in its series, if that is wanted. NULL: back to the
+// list. Nothing goes on by itself: whoever fell asleep wants to find the place again.
+static const char *what_next(void) {
+	shelf_fill();
+	const film_t *next = shelf_next(shelf_of(note));
+	while (next && next->note->look >= LOOK_LARGE)
+		next = shelf_next(next);
+	if (!next)
+		return NULL;
+	char name[240];
+	shelf_name(next, T(T_EPISODE), T(T_SEASON), name);
+	sonix_awake(false);
+	sonix_menu_t menu = {.side = side, .title = T(T_NEXT), .count = 2, .text = {name, T(T_TO_LIST)}};
+	return sonix_menu(&menu) ? NULL : next->note->path;
+}
+
+// One film, from where it was left. Returns the next one, if there is to be another.
+static const char *play(const char *name) {
 	char path[900];
-	const char *name = argc > 1 ? argv[1] : "";
+	static int rate = -1; // of the sound, as it was opened for the first one
 	snprintf(path, sizeof(path), "%s/%s", sonix_card(), name);
 	film_trouble_t trouble = film_open(path, &film);
-	look = sonix_open(trouble == FILM_FINE ? film.rate : 0, CARD_MS);
-	if (!look)
-		return 1;
+	if (rate < 0) {
+		rate = trouble == FILM_FINE ? film.rate : 0;
+		look = sonix_open(rate, CARD_MS);
+		if (!look)
+			exit(1);
+		side = (int)sonix_setting("side", 1);
+		side = side > 0 ? 1 : side < 0 ? -1 : 0;
+		fill = sonix_setting("fill", 0);
+		sonix_letters(&small, "0123456789:+-", 22, SONIX_BOLD);
+		sonix_letters(&large, "0123456789:", 40, SONIX_BOLD);
+	}
+	film_rate(rate);
 	// When the memory runs out something is ended without a word. A PSP's film is not
 	// asked: it fits.
 	if (trouble == FILM_FINE && film.width * film.height > 250000 && !film_fits())
 		trouble = FILM_LARGE;
 	if (trouble != FILM_FINE) {
 		trouble_say(trouble);
-		return 0;
+		return NULL;
 	}
 	note = note_of(name);
 	if (!note)
 		note = note_new(name);
 	own_subs = subs_open(path);
-	side = (int)sonix_setting("side", 1);
-	side = side > 0 ? 1 : side < 0 ? -1 : 0;
-	fill = sonix_setting("fill", 0);
-	sonix_letters(&small, "0123456789:+-", 22, SONIX_BOLD);
-	sonix_letters(&large, "0123456789:", 40, SONIX_BOLD);
+	frame = NULL;
+	pressed = ON_NOTHING;
+	down = dragging = false;
 	layout();
 
 	const long subs = sonix_setting("subs", 1);
@@ -610,8 +638,17 @@ int main(int argc, char **argv) {
 			note->look = LOOK_FINE;
 	}
 	note_put(ended);
+	const char *next = ended && rate ? what_next() : NULL;
 	const film_work_t work = film_work();
 	fprintf(stderr, "video: %dx%d, %d pictures decoded, %d left out, %d came too late, %d jumps, hurried up to %d, %d ahead\n", film.width, film.height, work.decoded, work.left_out, work.late, work.jumps, work.worst, work.kept);
 	film_close();
+	return next;
+}
+
+int main(int argc, char **argv) {
+	if (argc > 3 && !strcmp(argv[1], "-look"))
+		return look_into(argv[2], argv[3]);
+	for (const char *name = argc > 1 ? argv[1] : ""; name;)
+		name = play(name);
 	return 0;
 }

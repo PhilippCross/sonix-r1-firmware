@@ -4,7 +4,8 @@
 
 #include "../sdk/sonix.h"
 
-enum { T_NAME, T_CONTINUE, T_ALL, T_EMPTY, T_HINT, T_LEFT, T_SEEN, T_LARGE, T_CODEC, T_GONE, T_STRANGE, T_SOUND, T_TEXT, T_OFF, T_FRAME, T_WHOLE, T_FULL, T_SIDE, T_LYING, T_OTHER, T_STANDING, T_AGAIN, T_HOURS, T_MINUTES, T_POSTERS, T_SETTINGS };
+enum { T_NAME, T_CONTINUE, T_ALL, T_EMPTY, T_HINT, T_LEFT, T_SEEN, T_LARGE, T_CODEC, T_GONE, T_STRANGE, T_SOUND, T_TEXT, T_OFF, T_FRAME, T_WHOLE, T_FULL, T_SIDE, T_LYING, T_OTHER, T_STANDING, T_AGAIN, T_HOURS, T_MINUTES, T_POSTERS, T_SETTINGS,
+	   T_SERIES, T_FILMS, T_EPISODES, T_MANY, T_SEEN_OF, T_EPISODE, T_SEASON, T_NEXT, T_TO_LIST, T_GATHER, T_GATHER_NOTE, T_FOLDERS };
 
 static const char *const TEXTS[][SONIX_LANGUAGES_COUNT] = {
 	{"Video", "Видео", "Video", "Vídeo", "Vidéo", "Video", "Video", "Wideo", "Vídeo", "Video", "视频", "ビデオ"},
@@ -29,10 +30,22 @@ static const char *const TEXTS[][SONIX_LANGUAGES_COUNT] = {
 	{"On the other side", "Горизонтально, наоборот", "Quer, andersherum", "Horizontal, al revés", "Horizontal, inversé", "Orizzontale, al contrario", "Liggend, omgekeerd", "Poziomo, odwrotnie", "Horizontal, invertido", "Na šířku, obráceně", "横屏（反向）", "横（逆向き）"},
 	{"Upright", "Вертикально", "Hochkant", "Vertical", "Vertical", "Verticale", "Staand", "Pionowo", "Vertical", "Na výšku", "竖屏", "縦"},
 	{"From the beginning", "Сначала", "Von vorn", "Desde el principio", "Depuis le début", "Dall'inizio", "Vanaf het begin", "Od początku", "Do início", "Od začátku", "从头播放", "最初から"},
-	{"%d h %d min", "%d ч %d мин", "%d Std. %d Min.", "%d h %d min", "%d h %d min", "%d h %d min", "%d u %d min", "%d godz. %d min", "%d h %d min", "%d h %d min", "%d 小时 %d 分", "%d時間%d分"},
-	{"%d min", "%d мин", "%d Min.", "%d min", "%d min", "%d min", "%d min", "%d min", "%d min", "%d min", "%d 分", "%d分"},
+	{"%d h %d min", "%d ч %d мин", "%d Std. %d Min.", "%d h %d min", "%d h %d min", "%d h %d min", "%d u %d min", "%d godz. %d min", "%d h %d min", "%d h %d min", "%d 小时 %d 分", "%d時間%d分"},
+	{"%d min", "%d мин", "%d Min.", "%d min", "%d min", "%d min", "%d min", "%d min", "%d min", "%d min", "%d 分", "%d分"},
 	{"Getting the pictures ready: %d of %d", "Готовлю кадры: %d из %d", "Bilder werden vorbereitet: %d von %d", "Preparando imágenes: %d de %d", "Préparation des images : %d sur %d", "Preparo le immagini: %d di %d", "Beelden voorbereiden: %d van %d", "Przygotowuję obrazy: %d z %d", "Preparando imagens: %d de %d", "Připravuji obrázky: %d z %d", "正在准备画面：%d / %d", "画像を準備中：%d / %d"},
 	{"Settings", "Настройки", "Einstellungen", "Ajustes", "Réglages", "Impostazioni", "Instellingen", "Ustawienia", "Ajustes", "Nastavení", "设置", "設定"},
+	{"Series", "Сериалы", "Serien", "Series", "Séries", "Serie", "Series", "Seriale", "Séries", "Seriály", "剧集", "シリーズ"},
+	{"Films", "Фильмы", "Filme", "Películas", "Films", "Film", "Films", "Filmy", "Filmes", "Filmy", "影片", "映画"},
+	{"All episodes", "Все серии", "Alle Folgen", "Todos los episodios", "Tous les épisodes", "Tutti gli episodi", "Alle afleveringen", "Wszystkie odcinki", "Todos os episódios", "Všechny díly", "全部剧集", "全エピソード"},
+	{"Episodes: %d", "Серий: %d", "Folgen: %d", "Episodios: %d", "Épisodes : %d", "Episodi: %d", "Afleveringen: %d", "Odcinki: %d", "Episódios: %d", "Díly: %d", "共 %d 集", "全%d話"},
+	{"Watched %d of %d", "Просмотрено %d из %d", "%d von %d gesehen", "Vistos: %d de %d", "Vus : %d sur %d", "Visti: %d di %d", "%d van %d bekeken", "Obejrzane: %d z %d", "Assistidos: %d de %d", "Zhlédnuto: %d z %d", "已看 %d / %d 集", "%d / %d話 視聴済み"},
+	{"Episode %d", "Серия %d", "Folge %d", "Episodio %d", "Épisode %d", "Episodio %d", "Aflevering %d", "Odcinek %d", "Episódio %d", "Díl %d", "第 %d 集", "第%d話"},
+	{"Season %d, episode %d", "Сезон %d, серия %d", "Staffel %d, Folge %d", "Temporada %d, episodio %d", "Saison %d, épisode %d", "Stagione %d, episodio %d", "Seizoen %d, aflevering %d", "Sezon %d, odcinek %d", "Temporada %d, episódio %d", "Řada %d, díl %d", "第 %d 季第 %d 集", "シーズン%d 第%d話"},
+	{"Next", "Дальше", "Als Nächstes", "A continuación", "À suivre", "A seguire", "Hierna", "Dalej", "A seguir", "Následuje", "接下来", "次"},
+	{"To the list", "К списку", "Zur Liste", "A la lista", "Vers la liste", "All'elenco", "Naar de lijst", "Do listy", "Para a lista", "Na seznam", "返回列表", "一覧へ"},
+	{"Gather series by name", "Собирать сериалы по названию", "Serien nach Namen sammeln", "Agrupar series por nombre", "Regrouper les séries par nom", "Raggruppa le serie per nome", "Series op naam groeperen", "Łącz seriale według nazwy", "Agrupar séries pelo nome", "Seskupovat seriály podle názvu", "按名称归为剧集", "名前でシリーズにまとめる"},
+	{"Files with the same name and different numbers that lie in no folder of their own become one series.", "Файлы без своей папки, у которых одинаковое название и разные номера, покажутся одним сериалом.", "Dateien mit gleichem Namen und verschiedenen Nummern, die in keinem eigenen Ordner liegen, werden zu einer Serie.", "Los archivos con el mismo nombre y distintos números que no están en su propia carpeta forman una serie.", "Les fichiers de même nom aux numéros différents, sans dossier à eux, forment une série.", "I file con lo stesso nome e numeri diversi, senza una cartella propria, formano una serie.", "Bestanden met dezelfde naam en verschillende nummers, zonder eigen map, worden één serie.", "Pliki o tej samej nazwie i różnych numerach, bez własnego folderu, tworzą jeden serial.", "Arquivos com o mesmo nome e números diferentes, sem pasta própria, formam uma série.", "Soubory stejného názvu s různými čísly, které nemají vlastní složku, tvoří jeden seriál.", "不在单独文件夹中、名称相同而编号不同的文件会归为一部剧集。", "専用フォルダにない、名前が同じで番号が違うファイルを一つのシリーズにします。"},
+	{"A folder of episodes inside Video is shown as one series.", "Папка с сериями внутри Video показывается как один сериал.", "Ein Ordner mit Folgen in Video wird als eine Serie gezeigt.", "Una carpeta de episodios dentro de Video se muestra como una serie.", "Un dossier d'épisodes dans Video apparaît comme une série.", "Una cartella di episodi dentro Video appare come una serie.", "Een map met afleveringen in Video wordt als één serie getoond.", "Folder z odcinkami w Video widać jako jeden serial.", "Uma pasta de episódios dentro de Video aparece como uma série.", "Složka s díly uvnitř Video se ukáže jako jeden seriál.", "Video 里的剧集文件夹会显示为一部剧集。", "Video 内のエピソードのフォルダは一つのシリーズとして表示されます。"},
 };
 
 #define T(text) TEXTS[text][sonix_language_index()]

@@ -17,7 +17,7 @@ Open-source firmware with an interface of its own for the HiBy R1. The cover fol
 <p align="center"><img src="screenshots/1.6/en/new.gif" width="500" alt="Plugins, games, video, statistics and new colours"></p>
 
 - **Plugin catalogue.** New functions are installed to the card right on the player and take no room in the firmware.
-- **Video player.** MP4, AVI and MKV from the card, subtitles, resumes where you stopped.
+- **Video player.** MP4, AVI and MKV from the card, subtitles, resumes where you stopped, episodes gathered into series.
 - **Retro games.** Game Boy, NES, Mega Drive and SNES with save states.
 - **Bluetooth gamepads.** They work in games and films, and the on-screen buttons step aside.
 - **Statistics.** How much, what and when you listened, with a portrait of you as a listener and achievements.
@@ -64,6 +64,8 @@ There are no games or films inside: bring your own files.
 <p align="center"><img src="screenshots/1.6/en/video.gif" alt="The video player with subtitles"></p>
 
 Best of all is video as made for the PSP: 480 × 272, H.264 or MPEG-4, AAC sound. The processor of the player is a weak one, so large pictures and high bitrates are beyond it.
+
+A series is a folder inside `Video`: `Video/Name/01.mp4`, with folders for its seasons if you like. Files in no folder that have the same name and different numbers are gathered by the player itself. It remembers how many episodes you have seen, puts the one to go on with on the first line, and offers the next one when an episode ends.
 
 **Games**
 
@@ -165,7 +167,7 @@ Tracks, albums, artists, genres, years and folders. One search over the card and
 **Interface**
 
 - Up to 24 tiles on four pages, to add, remove and move about.
-- Quick settings: up to 16 buttons of your choice, brightness, a way into the settings.
+- Quick settings: up to 16 buttons of your choice, brightness, the names of the network and the headphones, a way into the settings. They open in the Bluetooth DAC and USB DAC modes too.
 - One sleep timer for music, books, podcasts and radio.
 - Side buttons to remap, screenshots, a charge limit from 80 to 100%.
 
@@ -206,7 +208,7 @@ Tracks, albums, artists, genres, years and folders. One search over the card and
 - **The cover in the player:** swipe left for the next track, right for the previous one.
 - **Mini player:** pull up to open the player, swipe left or right to change the track, hold and drag to seek.
 - **Full player:** pull down to close it, swipe up from the lower part for the home screen.
-- **Top edge of the screen:** pull down for the quick settings, pull their handle further for all the buttons.
+- **Top edge of the screen:** pull down for the quick settings, pull their handle further for all the buttons and "Edit" for their order.
 - **A track in a list:** swipe right to play it next, left to add it to favourites.
 - **Left edge of the screen:** swipe right to go back.
 - **Hold** a track, an album, a folder or a tile for a menu of actions.

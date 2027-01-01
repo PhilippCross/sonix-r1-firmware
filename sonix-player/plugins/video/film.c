@@ -916,11 +916,13 @@ bool film_fits(void) {
 	return !left || left > BESIDES(picture_takes()) + (int64_t)READY_LEAST * picture_takes();
 }
 
+void film_rate(int rate) { info.rate = info.rate ? rate : 0; }
+
 void film_start(int64_t from) {
 	const int64_t one = picture_takes(), left = memory_left(), spare = left ? left - BESIDES(one) : READY_BYTES;
 	const int64_t most = (spare < READY_BYTES ? spare : READY_BYTES) / one;
 	ready_most = most < READY_LEAST ? READY_LEAST : most > READY ? READY : (int)most;
-	work.kept = ready_most;
+	work = (film_work_t){.kept = ready_most};
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, STACK);

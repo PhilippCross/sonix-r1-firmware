@@ -189,6 +189,11 @@ bool btstack_audio_sink(char *address_out, size_t size);
 // object being present and not a guess about a link.
 bool btstack_audio_source(char *address_out, size_t size);
 
+// Moves when there may be something new to ask about that device: its PCM was built,
+// went away or changed -- a codec change is one of these -- or its AVRCP player object
+// came or went. From the signals: no call, any thread.
+unsigned btstack_source_serial(void);
+
 // Whether `address` is actually sending over any of its A2DP transports, as
 // bluez last announced: 1 when one is pending or active, 0 when all of them
 // are idle -- connected and configured, and nothing playing -- and -1 when no
@@ -267,9 +272,8 @@ unsigned btstack_media_serial(void);
 // here.
 //
 // What it reads replaces the cache; what it fails to read leaves the cache
-// alone. The player object is looked up on every call and the reads can be
-// refused while a link is renegotiating, and a failure there says nothing about
-// what the device is playing.
+// alone: the reads can be refused while a link is renegotiating, and a failure
+// there says nothing about what the device is playing.
 void btstack_refresh_media_status(const char *address);
 
 // Empties both caches. For the sender going away: nothing is streaming, so the

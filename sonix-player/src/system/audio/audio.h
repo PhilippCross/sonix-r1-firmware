@@ -264,7 +264,16 @@ bool audio_external_begin_latency(int sample_rate, int channels, int bits, int b
 // other source sets audio_external_wanted() and waits for it to end before
 // opening its own.
 bool audio_external_begin_yielding(int sample_rate, int channels, int bits, int buffer_ms);
+
+// Returns the frames taken. When the output goes away under the source -- a cable
+// pulled out, headphones that leave -- the frames are let go in the time they would
+// have taken and the output is looked for again every now and then: a source that
+// writes on is heard again by itself. 0 when nothing is begun, or nothing was taken.
 int audio_external_write(const void *frames, int count);
+
+// Whether a source has the output, or had it and waits for it to come back. False
+// after an end(), whoever called it.
+bool audio_external_begun(void);
 
 // How much of what was written has not come out of the headphones yet, in the
 // source's own frames: what a picture that follows the sound goes by. 0 when nothing

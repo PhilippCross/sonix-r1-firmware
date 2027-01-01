@@ -248,6 +248,60 @@ static void discover_failures_and_reconnect(void) {
 	puts("PASS unavailable/empty/malformed and later discovery; BlueZ root and signal match unchanged");
 }
 
+
+// bluez's objects: a phone with a player, or a computer without one.
+static void bluez_objects(bool player) {
+	memset(&response, 0, sizeof(response));
+	dbus_array_t objects, interfaces, properties;
+	dbus_w_array_begin(&response, "{oa{sa{sv}}}", &objects);
+	w_pad(&response, 8);
+	dbus_w_path(&response, player ? "/org/bluez/hci0/dev_11_22_33_44_55_66/player0" : "/org/bluez/hci0/dev_11_22_33_44_55_66");
+	dbus_w_array_begin(&response, "{sa{sv}}", &interfaces);
+	w_pad(&response, 8);
+	dbus_w_string(&response, player ? BLUEZ_MEDIA_PLAYER_IFACE : BLUEZ_DEVICE_IFACE);
+	dbus_w_array_begin(&response, "{sv}", &properties);
+	dbus_w_array_end(&response, &properties);
+	dbus_w_array_end(&response, &interfaces);
+	dbus_w_array_end(&response, &objects);
+	assert(!response.overflow);
+}
+
+// Keys and readings do not each list everything bluez has; a signal makes them look again.
+static void sender_player_is_remembered(void) {
+	const char *sender = "11:22:33:44:55:66";
+	media_player_forget();
+	bluez_objects(false);
+	unsigned before = bluez_manager_calls;
+	for (int i = 0; i < 20; i++) {
+		btstack_refresh_media_status(sender);
+		assert(btstack_media_command(sender, "Next")); // the older road: no player needed
+	}
+	assert(bluez_manager_calls == before + 1);
+	unsigned moved = btstack_source_serial();
+	pcm_signal("/org/bluez/hci0/dev_11_22_33_44_55_66/player0", true);
+	assert(btstack_source_serial() == moved + 1);
+	bluez_objects(true);
+	for (int i = 0; i < 20; i++)
+		assert(btstack_media_command(sender, "Play"));
+	assert(bluez_manager_calls == before + 2);
+	assert(!strcmp(media_player_path, "/org/bluez/hci0/dev_11_22_33_44_55_66/player0"));
+	// Nothing was said: that is no answer to remember.
+	pcm_signal(media_player_path, false);
+	send_available = false;
+	btstack_refresh_media_status(sender);
+	assert(!media_player_address[0]);
+	send_available = true;
+	// The stream built anew is a reason to ask, the headphones' stream is not.
+	moved = btstack_source_serial();
+	pcm_signal(tx_path, false);
+	pcm_signal(tx_path, true);
+	assert(btstack_source_serial() == moved);
+	pcm_signal(rx_path, false);
+	pcm_signal(rx_path, true);
+	assert(btstack_source_serial() == moved + 2);
+	puts("PASS the sender's player is looked up once until the bus says otherwise");
+}
+
 int main(void) {
 	conn = (dbus_conn_t *)(uintptr_t)1;
 	for (int modern = 0; modern <= 1; modern++) {
@@ -258,6 +312,7 @@ int main(void) {
 	select_rate();
 	discover_existing_and_signals();
 	discover_failures_and_reconnect();
+	sender_player_is_remembered();
 	puts("PASS BlueALSA4/5 actual Sonix PCM info, codec rates, rate selection and raw volume restore");
 	return 0;
 }

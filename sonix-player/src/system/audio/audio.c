@@ -273,6 +273,7 @@ static volatile long quiet_since_ms;
 typedef struct {
 	int code;
 	bool bt_ordinary_endpoint;
+	bool brief; // in: one look at the device, not the seconds of retries
 } pcm_open_error_t;
 
 // Set by audio_notify_resume(): a system suspend leaves an open stream in
@@ -1169,6 +1170,15 @@ static snd_pcm_t *gapless_take(int channels, int rate, int bits, snd_pcm_uframes
 // retry loop is about to find busy anyway, so a stale read costs at worst one
 // request that was not needed, or one that arrives a moment late.
 static snd_pcm_t *external_pcm;
+
+// The output went away under a source that is still playing: the headphones moved
+// and the new device would not open, or the old one stopped taking anything. The
+// source is not told. Its writes go on, take the time the sound would have taken,
+// and look for an output now and then, so that plugging in again is enough.
+static bool external_lost;
+static long external_lost_ms;	// when an output was last looked for
+static int external_lost_wait;	// until it is looked for again: from half a second to four
+#define EXTERNAL_RETRY_MS 500
 static bool (*external_release_cb)(void);
 // Set when anything else asks for the output while an external source holds
 // it, for a source with no callback to be told through (audio_external_wanted).
@@ -1192,10 +1202,11 @@ void audio_set_external_release_cb(bool (*cb)(void)) { external_release_cb = cb;
 // Never fires on the external path itself: audio_external_begin_latency() only
 // reaches open_pcm_device() with external_pcm still NULL.
 static void release_external_output(void) {
-	if (external_pcm) {
-		external_wanted = true;
+	if (!external_pcm && !external_lost) {
+		return;
 	}
-	if (external_pcm && external_release_cb) {
+	external_wanted = true;
+	if (external_release_cb) {
 		external_release_cb();
 	}
 }
@@ -1440,7 +1451,7 @@ static snd_pcm_t *open_pcm_device_now(int channels, int sample_rate, int bits_pe
 	}
 
 	// One total budget; neither endpoint churn nor daemon replacement restarts it.
-	int budget = (route.bluetooth && bluetooth_audio_active()) ? 160 : 40;
+	int budget = failure->brief ? 2 : ((route.bluetooth && bluetooth_audio_active()) ? 160 : 40);
 	int err = -EBUSY, attempts = 0;
 	bool fallback_attempted = false, route_changed = false, used_default = false;
 	char opened_device[sizeof(output_pcm)];
@@ -5988,8 +5999,10 @@ static size_t external_narrow_samples;
 // second is faster than a plug goes in.
 #define EXTERNAL_ROUTE_CHECK_MS 250
 
-// Under external_lock. Applies the route, opens, and records both.
-static bool external_open_locked(void) {
+// Under external_lock. Applies the route, opens, and records both. `brief`: one
+// look rather than the seconds an open is normally worth, for a source that is
+// already playing and looks again soon.
+static bool external_open_locked(bool brief) {
 	// The route first, as play_file() does it. Skipping it would inherit
 	// whatever route the last local track left behind -- or, on a player that
 	// has not played anything since boot, none at all.
@@ -6029,7 +6042,7 @@ static bool external_open_locked(void) {
 
 	pcm_forced_buffer_ms = external_buffer_ms;
 	snd_pcm_uframes_t period = 0;
-	pcm_open_error_t open_error = {0};
+	pcm_open_error_t open_error = {.brief = brief};
 	external_pcm = open_pcm_device(external_channels, external_dev_rate, external_dev_bits, &period, &open_error);
 	if (!external_pcm && external_conv.on && pcm_setup_fallback_allowed(&open_error)) {
 		// The output refused its own rate in S32: the stream goes as it did
@@ -6060,12 +6073,47 @@ bool audio_external_begin(int sample_rate, int channels, int bits) {
 // Under external_lock, which it lets go of while it waits. Gives the holder up
 // to `ms` to close the PCM after being asked, and says whether it did.
 static bool external_wait_closed(int ms) {
-	for (int waited = 0; external_pcm && waited < ms; waited += 10) {
+	for (int waited = 0; (external_pcm || external_lost) && waited < ms; waited += 10) {
 		pthread_mutex_unlock(&external_lock);
 		usleep(10 * 1000);
 		pthread_mutex_lock(&external_lock);
 	}
-	return !external_pcm;
+	return !external_pcm && !external_lost;
+}
+
+// Under external_lock. Dropped rather than drained: what is still in the buffer
+// belongs to an output nobody listens to any more.
+static void external_close_locked(void) {
+	if (!external_pcm)
+		return;
+	snd_pcm_drop(external_pcm);
+	snd_pcm_close(external_pcm);
+	external_pcm = NULL;
+	pcm_device_open = false;
+}
+
+// Under external_lock. The source keeps playing and there is nowhere to play it.
+static void external_lose_locked(void) {
+	external_close_locked();
+	external_lost = true;
+	external_lost_ms = log_ms();
+	external_lost_wait = EXTERNAL_RETRY_MS;
+}
+
+// Under external_lock, without a PCM. Looks for an output when it is time to, and
+// says whether there is one.
+static bool external_find_again(void) {
+	if (log_ms() - external_lost_ms < external_lost_wait)
+		return false;
+	external_lost = false; // an open asks whoever has the output for it: not this one
+	bool found = external_open_locked(true);
+	external_lost = !found;
+	external_lost_ms = log_ms(); // after the attempt, which takes a time of its own
+	external_checked_ms = external_lost_ms;
+	external_lost_wait = external_lost_wait < EXTERNAL_RETRY_MS * 8 ? external_lost_wait * 2 : external_lost_wait;
+	if (found)
+		fprintf(stderr, "audio: the external source has an output again\n");
+	return found;
 }
 
 // How long a holder that gives way is waited for: it notices between two
@@ -6088,7 +6136,7 @@ bool audio_external_begin_latency(int sample_rate, int channels, int bits, int b
 
 	// A plugin's screen holds the output only until someone else wants it: asked,
 	// it closes, and this opens the PCM afresh on this source's own terms.
-	if (external_pcm && external_yielding) {
+	if ((external_pcm || external_lost) && external_yielding) {
 		external_wanted = true;
 		external_wait_closed(EXTERNAL_YIELD_WAIT_MS);
 	}
@@ -6100,8 +6148,15 @@ bool audio_external_begin_latency(int sample_rate, int channels, int bits, int b
 	}
 
 	if (external_pcm) {
-		pthread_mutex_unlock(&external_lock);
-		return true; // already open, and on the same terms
+		if (sample_rate == external_rate && channels == external_channels && bits == external_bits) {
+			pthread_mutex_unlock(&external_lock);
+			return true; // already open, and on the same terms
+		}
+		// On other terms: this source's frames would be read as something they are
+		// not, which is noise. Whoever comes last has the output.
+		fprintf(stderr, "audio: the external output moves from %d Hz, %d bits to %d Hz, %d bits\n", external_rate, external_bits, sample_rate, bits);
+		external_close_locked();
+		external_yielding = false;
 	}
 
 	// One frame is one sample per channel. 24-bit is the odd one out -- ALSA's
@@ -6121,8 +6176,9 @@ bool audio_external_begin_latency(int sample_rate, int channels, int bits, int b
 	external_checked_ms = log_ms();
 	external_underruns = 0;
 	external_underrun_logged_ms = 0;
+	external_lost = false;
 
-	bool ok = external_open_locked();
+	bool ok = external_open_locked(false);
 
 	printf("audio: external source %s (%d Hz, %d ch, %d bits)\n", ok ? "playing" : "COULD NOT OPEN", sample_rate,
 		   channels, bits);
@@ -6139,7 +6195,7 @@ bool audio_external_begin_yielding(int sample_rate, int channels, int bits, int 
 	// Asked without external_lock held, as local playback asks: the AirPlay
 	// side takes its own locks to hand the PCM back.
 	pthread_mutex_lock(&external_lock);
-	bool held = external_pcm != NULL;
+	bool held = external_pcm || external_lost;
 	pthread_mutex_unlock(&external_lock);
 	if (held) {
 		release_external_output();
@@ -6194,19 +6250,12 @@ static bool external_follow_output(void) {
 	fprintf(stderr, "audio: the output moved under the external source (route %d -> %d, '%s' -> '%s'); re-opening\n",
 			external_route, route, external_device, device);
 
-	// Dropped rather than drained: what is still in the buffer belongs to the
-	// socket nobody is listening to any more, and draining it would play it
-	// there before the change took effect.
-	snd_pcm_drop(external_pcm);
-	snd_pcm_close(external_pcm);
-	external_pcm = NULL;
-	pcm_device_open = false;
-
-	if (!external_open_locked()) {
-		// The new device would not open. Saying so once is enough: the check
-		// runs again in a quarter of a second, and the next plug -- or the
-		// same one seated properly -- is another go at it.
+	external_close_locked();
+	if (!external_open_locked(false)) {
+		// Not the end: the writes go on looking, and the next plug -- or the same
+		// one seated properly -- is what they find.
 		fprintf(stderr, "audio: the new output would not open; the external source has nowhere to write\n");
+		external_lose_locked();
 		return false;
 	}
 	return true;
@@ -6216,10 +6265,7 @@ static bool external_follow_output(void) {
 // external_open_locked() frees/replans the converter; calling it mid-block
 // would invalidate frames and possibly change their sample width/rate.
 static bool external_reopen_pcm_locked(void) {
-	snd_pcm_drop(external_pcm);
-	snd_pcm_close(external_pcm);
-	external_pcm = NULL;
-	pcm_device_open = false;
+	external_close_locked();
 	if (external_write_cancelled())
 		return false;
 	pcm_forced_buffer_ms = external_buffer_ms;
@@ -6230,6 +6276,8 @@ static bool external_reopen_pcm_locked(void) {
 	// Keep the old route identity. If opening changed it, the next input block
 	// will replan conversion safely, before obtaining any converted pointers.
 	external_checked_ms = 0;
+	if (!external_pcm)
+		external_lose_locked();
 	return external_pcm != NULL;
 }
 
@@ -6244,7 +6292,7 @@ static void external_wait_room(void) {
 int audio_external_write(const void *frames, int count) {
 	pthread_mutex_lock(&external_lock);
 
-	if (!external_pcm || count <= 0 || external_write_cancelled()) {
+	if ((!external_pcm && !external_lost) || count <= 0 || external_write_cancelled()) {
 		pthread_mutex_unlock(&external_lock);
 		return 0;
 	}
@@ -6252,9 +6300,14 @@ int audio_external_write(const void *frames, int count) {
 	// The headphones may have moved since the last chunk. This is the only
 	// place that runs often enough to notice: an external source has no decode
 	// loop of its own, and nothing else re-opens a PCM it did not open.
-	if (!external_follow_output()) {
+	if (external_pcm ? !external_follow_output() : !external_find_again()) {
+		// Nowhere to play it. It still takes its time, which is what a source
+		// without a clock of its own goes by.
+		int rate = external_rate;
 		pthread_mutex_unlock(&external_lock);
-		return 0;
+		if (rate > 0)
+			usleep(count >= rate / 10 ? 100 * 1000 : (useconds_t)((uint64_t)count * 1000000u / (unsigned)rate));
+		return count;
 	}
 
 	// The software volume, as the decode loop applies it: the one way to set
@@ -6346,7 +6399,11 @@ int audio_external_write(const void *frames, int count) {
 		if (external_write_cancelled())
 			break;
 		if (got != 0 && got != -EAGAIN && got != -EPIPE && got != -ESTRPIPE) {
+			// Out of memory is a passing trouble; anything else is a device that is
+			// not there any more, and another has to be opened.
 			fprintf(stderr, "audio: external write failed: %s\n", snd_strerror((int)got));
+			if (got != -ENOMEM)
+				external_lose_locked();
 			break;
 		}
 		// All recovery paths share this no-progress window. A successful
@@ -6381,6 +6438,7 @@ int audio_external_write(const void *frames, int count) {
 			int error = snd_pcm_prepare(external_pcm);
 			if (error < 0) {
 				fprintf(stderr, "audio: external prepare failed: %s\n", snd_strerror(error));
+				external_lose_locked();
 				break;
 			}
 			if (++recoveries > 1)
@@ -6400,6 +6458,7 @@ int audio_external_write(const void *frames, int count) {
 				continue; // the shared deadline handles this failure too
 			if (error < 0 && (error = snd_pcm_prepare(external_pcm)) < 0) {
 				fprintf(stderr, "audio: external resume/prepare failed: %s\n", snd_strerror(error));
+				external_lose_locked();
 				break;
 			}
 			if (++recoveries > 1)
@@ -6417,6 +6476,13 @@ int audio_external_write(const void *frames, int count) {
 	return written;
 }
 
+bool audio_external_begun(void) {
+	pthread_mutex_lock(&external_lock);
+	bool begun = external_pcm || external_lost;
+	pthread_mutex_unlock(&external_lock);
+	return begun;
+}
+
 int audio_external_delay(void) {
 	snd_pcm_sframes_t held = 0;
 	pthread_mutex_lock(&external_lock);
@@ -6432,12 +6498,9 @@ void audio_external_end(void) {
 	atomic_fetch_add_explicit(&external_stopping, 1, memory_order_relaxed);
 	pthread_mutex_lock(&external_lock);
 
+	external_lost = external_yielding = false;
 	if (external_pcm) {
-		snd_pcm_drop(external_pcm);
-		snd_pcm_close(external_pcm);
-		external_pcm = NULL;
-		pcm_device_open = false;
-		external_yielding = false;
+		external_close_locked();
 		external_route = -1;
 		external_device[0] = '\0';
 		printf("audio: external source finished; device handed back (%u underruns)\n", external_underruns);

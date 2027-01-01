@@ -115,6 +115,9 @@ open(sys.argv[1], "wb").write(out.encode("cp1251"))
 SRT
         "$test_root/film_make" "$test_root/card/Video/Сериал/Серия 10.avi" seconds=10 codec=mpeg4 sound=libmp3lame b=0
         "$test_root/film_make" "$test_root/card/Video/Сериал/Серия 2.mkv" seconds=20 sounds=2 subs=1 rate=48000
+        for one in 01 "02 Встреча" 03; do # a series in no folder of its own
+            "$test_root/film_make" "$test_root/card/Video/Космос - $one.mp4" seconds=5
+        done
         "$test_root/film_make" "$test_root/card/MP_ROOT/100MNV01/M4V00001.MP4" seconds=10 format=psp fps=30 title="Дорога на край света"
         "$test_root/film_make" "$test_root/card/Movies/Большой.mp4" seconds=1 w=1600 h=900 sounds=0
         head -c 100000 "$test_root/card/Video/Короткий_фильм.mp4" > "$test_root/card/Movies/Обрывок.mp4"

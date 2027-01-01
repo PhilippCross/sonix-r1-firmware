@@ -342,7 +342,7 @@ int bluetooth_headset_battery(unsigned *serial_out);
 //
 // bluealsa is started as an A2DP sink as well as a source, so a phone or a
 // computer can connect and send. What it publishes then is a capture PCM, and
-// btreceiver.h is what reads from it; these three are the questions that have
+// btreceiver.h is what reads from it; these are the questions that have
 // to be asked over D-Bus and therefore have to be answered on the worker.
 // ---------------------------------------------------------------------------
 
@@ -361,14 +361,17 @@ bool bluetooth_receiver_device(char *mac_out, int mac_size, char *name_out, int 
 // the A2DP stream state is: the question costs a D-Bus round trip and the
 // thread that wants the answer is a capture loop that must not wait.
 //
-// The serial is what makes the two usable together. Copying the cache says
-// nothing about WHEN it was filled, and after a codec change the difference
-// matters more than the contents: reading it straight after asking gives back
-// the format of the transport that has just been torn down, which opens a PCM
-// that will never carry a frame. Read the serial before asking and wait for it
-// to move, and the answer is one that came after the question.
+// Copying the cache says nothing about WHEN it was filled, and after a codec
+// change the difference matters more than the contents: reading it straight after
+// asking gives back the format of the transport that has just been torn down, which
+// opens a PCM that will never carry a frame. So there are two more questions, free
+// on any thread: how many answers there have been, read before asking and waited
+// for to move, and whether the last of them is still current -- nothing has been
+// announced about that stream since it was asked for.
 void bluetooth_refresh_receiver(void);
 bool bluetooth_receiver_stream(bt_stream_t *out);
+unsigned bluetooth_receiver_answers(void);
+bool bluetooth_receiver_current(void);
 
 // The title, artist and album the other end is playing.
 typedef struct {
@@ -379,8 +382,7 @@ typedef struct {
 } bt_track_t;
 
 // The codecs the sending device offered on the link that is up, and the one it
-// is using. Read on the spot rather than cached: only the receiver page asks.
-// Returns how many names landed in `out`.
+// is using, as the worker last read them. Returns how many names landed in `out`.
 int bluetooth_receiver_codecs(char out[][BT_CODEC_MAX], int max, char *selected, int selected_size);
 
 // What the sending device says it is playing, out of AVRCP's track metadata.
@@ -391,7 +393,10 @@ bool bluetooth_receiver_track(bt_track_t *out);
 // Moves the incoming stream onto another of them. The link is renegotiated, so
 // the audio stops for a moment and comes back on the new codec.
 void bluetooth_receiver_set_codec(const char *codec);
+
+// What a page redraws for: the stream is another, the track is another.
 unsigned bluetooth_receiver_stream_serial(void);
+unsigned bluetooth_receiver_track_serial(void);
 
 // An AVRCP transport command sent to that device: "Play", "Pause", "Next" or
 // "Previous". Queued on the worker and returns at once.

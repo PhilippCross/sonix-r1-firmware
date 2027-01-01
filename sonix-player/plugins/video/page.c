@@ -1,135 +1,26 @@
 // The list of films: what is on the card, how far each was watched.
 //
-//   ""             the films, and the folders they are in
-//   dir:<folder>   one of these folders
-//   settings, set:<name>:<number>
+//   ""             what was begun, the series, the films in none
+//   dir:<folder>   a series that is a folder, or a season in it
+//   by:<name>      a series gathered from files of one name (shelf.c)
+//   settings, set:<name>:<number>, set:gather
 
-#include <ctype.h>
-#include <dirent.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include "notes.h"
+#include "shelf.h"
 #include "texts.h"
 
-#define DEEPER 4		 // folders inside each other
 #define LOOK_US 1300000	 // of looking into films, before the page is shown as it is
 #define LOOK_ONE_MS 7000 // at one of them: some are broken
 #define CONTINUED 3
-
-typedef struct {
-	note_t *note;
-	char folder[300]; // inside "Video", as it is shown: "A series/Season 1"
-} film_t;
-
-static film_t films[NOTES];
-static int count;
-
-static bool is_film(const char *name) {
-	static const char *const ENDINGS[] = {".mp4", ".m4v", ".mov", ".mkv", ".avi", ".mpg", ".mpeg", ".ts"};
-	const char *dot = strrchr(name, '.');
-	for (size_t i = 0; dot && i < sizeof(ENDINGS) / sizeof(*ENDINGS); i++)
-		if (!strcasecmp(dot, ENDINGS[i]))
-			return true;
-	return false;
-}
-
-// Where films are looked for, in the root of the card. A PSP has folders of numbers in
-// MP_ROOT, which say nothing to anybody.
-static bool is_theirs(const char *name) {
-	static const char *const NAMES[] = {"Video", "Videos", "Movies", "Films", "MP_ROOT", "Видео", "видео", "ВИДЕО", "Фильмы", "фильмы", "ФИЛЬМЫ"};
-	for (size_t i = 0; i < sizeof(NAMES) / sizeof(*NAMES); i++)
-		if (!strcasecmp(name, NAMES[i]))
-			return true;
-	return false;
-}
-
-// `inside`: the folder as it is shown; NULL for the root of the card, where only the
-// folders that are for films are gone into.
-static void collect(const char *folder, const char *inside, bool flat, int deeper) {
-	char full[900];
-	snprintf(full, sizeof(full), "%s/%s", sonix_card(), folder);
-	DIR *dir = opendir(full);
-	for (struct dirent *one; dir && count < NOTES && (one = readdir(dir));) {
-		char path[400], shown[300] = "";
-		struct stat st;
-		if (one->d_name[0] == '.' || snprintf(path, sizeof(path), "%s%s%s", folder, folder[0] ? "/" : "", one->d_name) >= (int)sizeof(path))
-			continue;
-		const bool film = is_film(one->d_name);
-		if (!film && one->d_type != DT_DIR && one->d_type != DT_UNKNOWN)
-			continue;
-		if (!film && !inside && !is_theirs(one->d_name))
-			continue;
-		snprintf(full, sizeof(full), "%s/%s", sonix_card(), path);
-		if (stat(full, &st))
-			continue;
-		if (S_ISDIR(st.st_mode)) {
-			const bool numbers = flat || !strcasecmp(one->d_name, "MP_ROOT");
-			if (inside && !numbers && snprintf(shown, sizeof(shown), "%s%s%s", inside, inside[0] ? "/" : "", one->d_name) >= (int)sizeof(shown))
-				continue;
-			if (deeper)
-				collect(path, shown, numbers, deeper - 1);
-			continue;
-		}
-		if (!film || !S_ISREG(st.st_mode) || st.st_size < 1000)
-			continue;
-		note_t *note = note_of(path);
-		if (note && note->size != st.st_size) { // another film under the same name
-			unlink(note_poster(note));
-			memset(note, 0, sizeof(*note));
-			snprintf(note->path, sizeof(note->path), "%s", path);
-			note->size = st.st_size;
-		}
-		if (!note)
-			note = note_new(path);
-		if (!note)
-			continue;
-		note->here = true;
-		films[count].note = note;
-		snprintf(films[count++].folder, sizeof(films[0].folder), "%s", inside ? inside : "");
-	}
-	if (dir)
-		closedir(dir);
-}
-
-// "Part 2" is before "Part 10".
-static int natural(const char *a, const char *b) {
-	const char *x = a, *y = b;
-	while (*x && *y) {
-		if (isdigit((unsigned char)*x) && isdigit((unsigned char)*y)) {
-			char *x_end, *y_end;
-			const unsigned long m = strtoul(x, &x_end, 10), n = strtoul(y, &y_end, 10);
-			if (m != n)
-				return m < n ? -1 : 1;
-			x = x_end, y = y_end;
-			continue;
-		}
-		const int c = tolower((unsigned char)*x), d = tolower((unsigned char)*y);
-		if (c != d)
-			return c - d;
-		x++, y++;
-	}
-	return *x || *y ? (*x ? 1 : -1) : strcmp(a, b);
-}
-
-static int by_name(const void *a, const void *b) {
-	const film_t *x = a, *y = b;
-	char m[160], n[160];
-	const int way = natural(x->folder, y->folder);
-	if (way)
-		return way;
-	note_name(x->note, m);
-	note_name(y->note, n);
-	const int names = natural(m, n);
-	return names ? names : strcmp(x->note->path, y->note->path);
-}
 
 // ---------------------------------------------------------------------------
 // looking into them: with the player's own program, which has ffmpeg in it
@@ -190,6 +81,8 @@ static void look_into(note_t *note) {
 // the pages
 // ---------------------------------------------------------------------------
 
+static int count; // of the films on the shelf
+
 static void time_text(char *out, size_t size, long seconds) {
 	const int minutes = (int)((seconds + 30) / 60);
 	if (minutes >= 60)
@@ -205,12 +98,129 @@ static void heading(const char *text) {
 	page_close();
 }
 
-static void film_line(const film_t *film) {
+// A line of the page: a film, or several that are a series or one season of it.
+typedef struct {
+	int first, many; // on the shelf
+	char open[320];	 // "" for a film
+	char title[300];
+	int seen;
+	long when;	   // something of it was watched last
+	film_t *where; // to go on with, NULL: nothing was begun, or all of it was seen
+	film_t *face;  // whose picture it has
+} entry_t;
+
+static entry_t entries[NOTES];
+static int entry_count;
+
+// Of some films the one to go on with: the one left in the middle, or what comes after the
+// one seen to its end.
+static film_t *where_in(int first, int many, long *when) {
+	film_t *const from = shelf_at(first), *last = NULL;
+	for (film_t *film = from; film < from + many; film++)
+		if (film->note->when && (film->note->at || film->note->seen) && (!last || film->note->when > last->note->when))
+			last = film;
+	*when = last ? last->note->when : 0;
+	if (!last || last->note->at)
+		return last;
+	film_t *next = shelf_next(last);
+	while (next && ((next->note->seen && !next->note->at) || next->note->look >= LOOK_LARGE))
+		next = shelf_next(next);
+	return next >= from && next < from + many ? next : NULL;
+}
+
+static void entry_add(int first, int many, const char *how, const char *open, const char *title) {
+	entry_t *entry = &entries[entry_count++];
+	film_t *const from = shelf_at(first);
+	memset(entry, 0, sizeof(*entry));
+	entry->first = first;
+	entry->many = many;
+	if (many > 1) // a film in a folder of its own is a film
+		snprintf(entry->open, sizeof(entry->open), "%s%s", how, open);
+	snprintf(entry->title, sizeof(entry->title), "%s", many > 1 ? title : how[0] ? from->same : "");
+	for (int i = 0; i < many; i++)
+		entry->seen += from[i].note->seen && !from[i].note->at;
+	entry->where = where_in(first, many, &entry->when);
+	entry->face = entry->where ? entry->where : from;
+	for (int i = 0; i < many && entry->face->note->look > LOOK_FINE; i++)
+		entry->face = &from[i];
+}
+
+// The part of `folder` just under `in`, when it is under it.
+static bool under(const char *folder, const char *in, char out[300]) {
+	const size_t length = strlen(in);
+	if (strncmp(folder, in, length) || (length && folder[length] && folder[length] != '/'))
+		return false;
+	folder += length + (length && folder[length] == '/');
+	snprintf(out, 300, "%.*s", (int)strcspn(folder, "/"), folder);
+	return true;
+}
+
+// On the first page the series come before the films, all by their names. In a series the
+// parts come as they are on the shelf, and then what else is in folders there.
+static bool on_top;
+static int by_line(const void *a, const void *b) {
+	const entry_t *x = a, *y = b;
+	if (!x->open[0] != !y->open[0])
+		return !x->open[0] == on_top ? 1 : -1;
+	const int way = shelf_natural(x->title, y->title);
+	return way ? way : x->first - y->first;
+}
+
+// What there is in a folder; or, with `name`, of that name among those in none.
+static void plan(const char *in, const char *name) {
+	entry_count = 0;
+	for (int i = 0, some; i < count; i += some) {
+		char sub[300], next[300], title[300], path[310];
+		const film_t *film = shelf_at(i);
+		some = 1;
+		if (name) {
+			if (!film->folder[0] && film->numbered && !strcmp(film->same, name))
+				entry_add(i, 1, "", "", "");
+			continue;
+		}
+		if (!under(film->folder, in, sub))
+			continue;
+		if (sub[0]) {
+			while (i + some < count && under(shelf_at(i + some)->folder, in, next) && !strcmp(sub, next))
+				some++;
+			snprintf(path, sizeof(path), "%s%s%s", in, in[0] ? "/" : "", sub);
+			shelf_title(sub, title);
+			entry_add(i, some, "dir:", path, title);
+		} else if (!in[0] && film->numbered) {
+			while (i + some < count && !shelf_at(i + some)->folder[0] && !strcmp(shelf_at(i + some)->same, film->same))
+				some++;
+			shelf_series(film, title);
+			entry_add(i, some, "by:", film->same, title);
+		} else
+			entry_add(i, 1, in[0] ? "" : "by:", "", "");
+	}
+	on_top = !in[0];
+	qsort(entries, (size_t)entry_count, sizeof(*entries), by_line);
+}
+
+static void name_of(const film_t *film, char out[240]) { shelf_name(film, T(T_EPISODE), T(T_SEASON), out); }
+
+static void cover(const note_t *note) {
+	const char *poster = note_poster(note);
+	const size_t root = strlen(sonix_card());
+	if (note->look == LOOK_FINE && !strncmp(poster, sonix_card(), root) && poster[root] == '/')
+		page_text("cover", "%s", poster + root + 1);
+}
+
+// `series`: what it is of, where that is not to be seen otherwise. `in`: the page's folder.
+static void film_line(const film_t *film, const char *series, const char *in) {
 	const note_t *note = film->note;
-	char name[160], note_text[256] = "", time[64] = "";
-	note_name(note, name);
+	char name[560], note_text[256] = "", time[64] = "";
+	const char *below = !strncmp(film->folder, in, strlen(in)) ? film->folder + strlen(in) : "";
+	below += *below == '/';
+	if (series && !in[0]) // "A series" is said already
+		below += strcspn(below, "/"), below += *below == '/';
+	char season[300] = "";
+	if ((series || in[0]) && below[0])
+		shelf_title(below, season);
+	name_of(film, name + (season[0] ? snprintf(name, sizeof(name), "%s · ", season) : 0));
 	page_open(NULL, '{');
-	page_text("title", "%s", name);
+	page_text("title", "%s", series ? series : name);
 	if (note->length)
 		time_text(time, sizeof(time), note->at ? note->length - note->at : note->length);
 	const bool cannot = note->look >= LOOK_LARGE;
@@ -224,16 +234,15 @@ static void film_line(const film_t *film) {
 		snprintf(note_text, sizeof(note_text), T(T_LEFT), time);
 	else if (note->seen)
 		snprintf(note_text, sizeof(note_text), "%s%s%s", time, time[0] ? " · " : "", T(T_SEEN));
+	else if (time[0] && series)
+		snprintf(note_text, sizeof(note_text), "%s", time);
 	else if (time[0])
 		snprintf(note_text, sizeof(note_text), "%s · %d × %d", time, note->width, note->height);
-	if (note_text[0])
+	if (series)
+		page_text("note", "%s%s%s%s%s", note->at ? "" : T(T_NEXT), note->at ? "" : ": ", name, note_text[0] ? " · " : "", note_text);
+	else if (note_text[0])
 		page_text("note", "%s", note_text);
-	if (note->look == LOOK_FINE) {
-		const char *poster = note_poster(note);
-		const size_t root = strlen(sonix_card());
-		if (!strncmp(poster, sonix_card(), root) && poster[root] == '/')
-			page_text("cover", "%s", poster + root + 1);
-	}
+	cover(note);
 	if (note->at && note->length)
 		page_number("share", note->at * 100 / note->length);
 	if (!cannot)
@@ -241,105 +250,125 @@ static void film_line(const film_t *film) {
 	page_close();
 }
 
-// What was begun and not finished, the last one first; and when that one is finished,
-// what comes after it.
-static int continued(film_t *out[CONTINUED]) {
-	film_t *last = NULL;
+static void series_line(const entry_t *entry) {
+	page_open(NULL, '{');
+	page_text("title", "%s", entry->title);
+	if (entry->seen)
+		page_text("note", T(T_SEEN_OF), entry->seen, entry->many);
+	else
+		page_text("note", T(T_MANY), entry->many);
+	cover(entry->face->note);
+	if (entry->seen)
+		page_number("share", entry->seen * 100L / entry->many);
+	page_text("open", "%s", entry->open);
+	page_close();
+}
+
+// What was begun and not finished, the last one first. Of a series there is one line.
+static int begun_of(const entry_t *out[CONTINUED]) {
 	int many = 0;
-	for (int i = 0; i < count; i++)
-		if (films[i].note->when && (!last || films[i].note->when > last->note->when))
-			last = &films[i];
-	if (last && last->note->seen && !last->note->at) {
-		film_t *next = last + 1;
-		if (next < films + count && last->folder[0] && !strcmp(next->folder, last->folder) && !next->note->seen && next->note->look < LOOK_LARGE)
-			out[many++] = next;
-	}
-	for (long before = 0; many < CONTINUED;) {
-		film_t *best = NULL;
-		for (int i = 0; i < count; i++) {
-			const note_t *note = films[i].note;
-			if (note->at && (!before || note->when < before) && (!best || note->when > best->note->when))
-				best = &films[i];
-		}
-		if (!best)
-			break;
-		before = best->note->when;
-		if (!many || out[0] != best)
-			out[many++] = best;
+	for (int i = 0; i < entry_count; i++) {
+		const entry_t *one = &entries[i];
+		if (!one->where)
+			continue;
+		int at = many;
+		while (at && out[at - 1]->when < one->when)
+			at--;
+		if (at == CONTINUED)
+			continue;
+		many += many < CONTINUED;
+		for (int k = many - 1; k > at; k--)
+			out[k] = out[k - 1];
+		out[at] = one;
 	}
 	return many;
 }
 
-// The part of `folder` just under `in`, when it is under it.
-static bool under(const char *folder, const char *in, char out[300]) {
-	const size_t length = strlen(in);
-	if (strncmp(folder, in, length) || (length && folder[length] && folder[length] != '/'))
-		return false;
-	folder += length + (length && folder[length] == '/');
-	snprintf(out, 300, "%.*s", (int)strcspn(folder, "/"), folder);
-	return true;
+static void look_at(film_t *film, int64_t until, int *here, int *looked) {
+	if (!film->note->look && sonix_now_us() < until)
+		look_into(film->note);
+	++*here;
+	*looked += film->note->look != LOOK_NOT_YET;
 }
 
-static void list(const char *in) {
-	film_t *first[CONTINUED];
-	char posters[900], sub[300];
-	collect("", NULL, false, DEEPER);
-	qsort(films, (size_t)count, sizeof(*films), by_name);
-	const int begun = in[0] ? 0 : continued(first);
-
-	snprintf(posters, sizeof(posters), "%s/posters", sonix_data());
-	mkdir(posters, 0755);
-	const int64_t until = sonix_now_us() + LOOK_US;
-	int here = 0, looked = 0;
-	for (int i = -begun; i < count; i++) {
-		film_t *film = i < 0 ? first[i + begun] : &films[i];
-		const bool mine = i < 0 || !strcmp(film->folder, in);
-		if (mine && !film->note->look && sonix_now_us() < until)
-			look_into(film->note);
-		here += mine && i >= 0;
-		looked += mine && i >= 0 && film->note->look;
-	}
-	notes_write();
+// `in` for a folder, `name` for a series gathered by its name; neither for the first page.
+static void list(const char *in, const char *name) {
+	const entry_t *begun[CONTINUED];
+	char posters[900], deeper[300], title[300] = "";
+	long when = 0;
+	const bool inside = in[0] || name;
+	count = shelf_fill();
 	if (!count) {
-		page_text("text", "%s\n\n%s", T(T_EMPTY), T(T_HINT));
+		page_text("text", "%s %s\n\n%s", T(T_EMPTY), T(T_FOLDERS), T(T_HINT));
 		page_text("settings", "settings");
 		return;
 	}
+	snprintf(posters, sizeof(posters), "%s/posters", sonix_data());
+	mkdir(posters, 0755);
 	if (in[0])
-		page_text("title", "%s", strrchr(in, '/') ? strrchr(in, '/') + 1 : in);
-	else
-		page_text("settings", "settings");
+		shelf_title(strrchr(in, '/') ? strrchr(in, '/') + 1 : in, title);
+	plan(in, name);
+	while (in[0] && entry_count == 1 && !strncmp(entries[0].open, "dir:", 4)) { // nothing but a folder in it
+		snprintf(deeper, sizeof(deeper), "%.299s", entries[0].open + 4);
+		in = deeper;
+		plan(in, name);
+	}
+
+	// A page of films shows a picture of each; of a series it is one.
+	const int64_t until = sonix_now_us() + LOOK_US;
+	int here = 0, looked = 0, before = 0;
+	for (int i = 0; i < entry_count; i++)
+		before += entries[i].face->note->look != LOOK_NOT_YET;
+	for (int i = 0; i < entry_count; i++)
+		look_at(entries[i].face, until, &here, &looked);
+	notes_write();
+	if (looked > before) { // a PSP's films have their names inside
+		shelf_order();
+		plan(in, name);
+	}
 	if (looked < here) {
 		page_text("text", T(T_POSTERS), looked, here);
 		page_number("refresh", 1);
 	}
+	if (name && entry_count)
+		shelf_series(shelf_at(entries[0].first), title);
+	if (inside)
+		page_text("title", "%s", title);
+	else
+		page_text("settings", "settings");
+
 	page_open("items", '[');
-	if (begun) {
-		heading(T(T_CONTINUE));
-		for (int i = 0; i < begun; i++)
-			film_line(first[i]);
-		heading(T(T_ALL));
+	int series = 0, first = count, end = 0, many = 0;
+	for (int i = 0; i < entry_count; i++) {
+		const int after = entries[i].first + entries[i].many;
+		series += entries[i].open[0] != '\0';
+		first = entries[i].first < first ? entries[i].first : first;
+		end = after > end ? after : end;
 	}
-	for (int i = 0, some; i < count; i += some) {
-		char next[300];
-		int seen = 0;
-		some = 1;
-		if (!under(films[i].folder, in, sub) || !sub[0])
-			continue;
-		for (some = 0; i + some < count && under(films[i + some].folder, in, next) && !strcmp(sub, next); some++)
-			seen += films[i + some].note->seen;
-		page_open(NULL, '{');
-		page_text("title", "%s", sub);
-		if (seen)
-			page_text("value", "%d / %d", seen, some);
+	if (inside) {
+		const film_t *where = first < end ? where_in(first, end - first, &when) : NULL; // in whichever season
+		if (where) {
+			heading(T(T_CONTINUE));
+			film_line(where, NULL, in);
+			heading(T(T_EPISODES));
+		}
+	} else {
+		many = begun_of(begun);
+		if (many)
+			heading(T(T_CONTINUE));
+		for (int i = 0; i < many; i++)
+			film_line(begun[i]->where, begun[i]->open[0] ? begun[i]->title : NULL, "");
+		if (series && (many || series < entry_count))
+			heading(T(T_SERIES));
+	}
+	for (int i = 0; i < entry_count; i++) {
+		if (!inside && i == series && (series || many))
+			heading(T(series ? T_FILMS : T_ALL));
+		if (entries[i].open[0])
+			series_line(&entries[i]);
 		else
-			page_text("value", "%d", some);
-		page_text("open", "dir:%s%s%s", in, in[0] ? "/" : "", sub);
-		page_close();
+			film_line(shelf_at(entries[i].first), NULL, in);
 	}
-	for (int i = 0; i < count; i++)
-		if (!strcmp(films[i].folder, in))
-			film_line(&films[i]);
 	page_close();
 }
 
@@ -361,8 +390,15 @@ static void settings(void) {
 	page_open("items", '[');
 	choice(T(T_SIDE), "side", side > 0 ? 0 : side ? 1 : 2, (const char *const[]){T(T_LYING), T(T_OTHER), T(T_STANDING)}, 3);
 	choice(T(T_FRAME), "fill", sonix_setting("fill", 0) != 0, (const char *const[]){T(T_WHOLE), T(T_FULL)}, 2);
+	page_open(NULL, '{');
+	page_text("title", "%s", T(T_GATHER));
+	page_text("note", "%s", T(T_GATHER_NOTE));
+	page_text("open", "set:gather");
+	page_flag("switch", sonix_setting("gather", 1) != 0);
+	page_flag("stay", true);
 	page_close();
-	page_text("note", "%s", T(T_HINT));
+	page_close();
+	page_text("note", "%s\n\n%s", T(T_FOLDERS), T(T_HINT));
 }
 
 int main(int argc, char **argv) {
@@ -373,9 +409,11 @@ int main(int argc, char **argv) {
 		sonix_setting_put("side", which == 1 ? -1 : which == 2 ? 0 : 1);
 	} else if (!strncmp(open, "set:fill:", 9))
 		sonix_setting_put("fill", atol(open + 9) != 0);
+	else if (!strcmp(open, "set:gather"))
+		sonix_setting_put("gather", !sonix_setting("gather", 1));
 	if (!strncmp(open, "set", 3))
 		settings();
 	else
-		list(!strncmp(open, "dir:", 4) ? open + 4 : "");
+		list(!strncmp(open, "dir:", 4) ? open + 4 : "", !strncmp(open, "by:", 3) ? open + 3 : NULL);
 	return page_end();
 }

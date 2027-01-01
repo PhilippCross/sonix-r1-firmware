@@ -61,6 +61,12 @@ static int external_route;
 static char external_device[160] = "fixture";
 static long external_checked_ms;
 static bool external_yielding;
+static bool external_lost;
+static long external_lost_ms;
+static int external_lost_wait;
+#define EXTERNAL_RETRY_MS 500
+static bool follow_loses; // the headphones moved and the new device will not open
+static void external_lose_locked(void);
 static unsigned external_underruns;
 static long external_underrun_logged_ms;
 static unsigned char *external_scaled;
@@ -112,9 +118,17 @@ const char *snd_strerror(int error) {
 	(void)error;
 	return "fixture ALSA error";
 }
-static bool external_follow_output(void) { return true; }
+static bool external_follow_output(void) {
+	if (!follow_loses)
+		return true;
+	external_lose_locked();
+	return false;
+}
 static void gapless_release(void) {}
-static bool external_open_locked(void) {
+static bool opened_briefly;
+static bool external_open_locked(bool brief) {
+	assert(!external_lost); // or the open would ask this very source for the output
+	opened_briefly = brief;
 	begin_open_calls++;
 	if (!open_result)
 		return false;
@@ -337,6 +351,10 @@ static void reset_fixture(int mode) {
 	external_dev_bits = 32;
 	external_route = 0;
 	external_yielding = false;
+	external_lost = false;
+	external_lost_ms = 0;
+	external_lost_wait = 0;
+	follow_loses = false;
 	strcpy(external_device, "fixture");
 	external_underruns = 0;
 	external_underrun_logged_ms = 0;
@@ -394,6 +412,46 @@ static void test_prepare_refusal_is_terminal(void) {
 	assert(audio_external_write(frames, 4) == 0);
 	assert(write_calls == 1 && prepare_calls == 1);
 	assert(open_calls == 0 && poll_calls == 0);
+	assert(external_lost && !external_pcm && close_calls == 1); // another is looked for
+}
+
+/* The cable is pulled and nothing opens; then something does. */
+static void test_lost_output_comes_back(void) {
+	reset_fixture(WRITE_CONVERTER_REOPEN);
+	write_mode = WRITE_SUCCESS;
+	char frames[4410 * 4] = {0};
+	follow_loses = true;
+	open_result = NULL;
+	uint64_t start = fake_now_ms;
+	assert(audio_external_write(frames, 441) == 441); // gone, in its own time
+	assert(fake_now_ms - start == 10 && external_lost && !external_pcm && close_calls == 1);
+	assert(audio_external_begun());
+	follow_loses = false;
+	for (int i = 0; i < 1000; i++) // ten seconds: looked for, and not at every write
+		assert(audio_external_write(frames, 441) == 441);
+	assert(begin_open_calls >= 3 && begin_open_calls <= 8 && opened_briefly && write_calls == 0);
+	unsigned tried = begin_open_calls;
+	open_result = &pcm_reopened;
+	start = fake_now_ms;
+	while (!external_pcm) {
+		assert(fake_now_ms - start < 4500);
+		audio_external_write(frames, 441);
+	}
+	assert(begin_open_calls == tried + 1 && !external_lost && write_calls > 0);
+	audio_external_end();
+	assert(!audio_external_begun());
+	assert(audio_external_write(frames, 441) == 0); // nothing is begun: no output is looked for
+	assert(begin_open_calls == tried + 1);
+}
+
+/* A begin on other terms does not write its frames into the old stream. */
+static void test_begin_on_other_terms_opens_again(void) {
+	reset_fixture(WRITE_SUCCESS);
+	assert(audio_external_begin_latency(44100, 2, 16, 40));
+	assert(begin_open_calls == 0 && close_calls == 0);
+	assert(audio_external_begin_latency(48000, 2, 32, 40));
+	assert(begin_open_calls == 1 && close_calls == 1 && !opened_briefly);
+	assert(external_rate == 48000 && external_bits == 32 && external_frame_bytes == 8);
 }
 
 static void test_late_resume_recovers(void) {
@@ -494,6 +552,8 @@ int main(void) {
 	test_partial_write_offsets();
 	test_prepare_refusal_is_terminal();
 	test_late_resume_recovers();
+	test_lost_output_comes_back();
+	test_begin_on_other_terms_opens_again();
 	test_begin_refuses_after_waited_teardown();
 	test_repeated_recovery_modes_are_bounded();
 	test_all_errors_share_one_no_progress_window();

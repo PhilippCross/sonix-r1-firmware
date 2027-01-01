@@ -130,6 +130,9 @@ bool subs_open(const char *film) {
 	if (dir)
 		closedir(dir);
 	size_t size = 0;
+	free(all); // of the film before
+	all = NULL;
+	count = 0;
 	if (!best || !(all = sonix_read(found, &size)) || size > 2 * 1024 * 1024)
 		return false;
 	if (!is_utf8(all)) {

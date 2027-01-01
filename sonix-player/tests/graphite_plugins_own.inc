@@ -21,7 +21,8 @@
 //             when a track is resumed.
 //   video     films in folders, one a PSP named, one too large (tests/film_make.c); the
 //             buttons that go away, a pause, the menu, the player held each way, the
-//             place looked for in every way; left, gone on with, watched to its end.
+//             place looked for in every way; left, gone on with, watched to its end. A
+//             series: a folder, and files of one name; what comes next, and back to it.
 //
 // What is heard goes by a sound card that takes its time (tests/paced_alsa.c), and is in
 // the file "sound" of the run's folder.
@@ -889,7 +890,8 @@ static bool po_listening(int step) {
 		pg_click("Все исполнители");
 		return true;
 	case 26:
-		PO_WAIT(pg_shown("Massive Attack"));
+		// Who was heard in a week depends on the day and the hour it is looked at.
+		PO_WAIT(pg_shown("Исполнители") && !pg_shown("Все исполнители") && pg_shown("Последние 7 дней"));
 		PO_TICKS(5);
 		capture("own-listening-artists");
 		back_btn_cb(NULL);
@@ -1326,6 +1328,72 @@ static bool po_video(int step) {
 	case 42:
 		PO_WAIT(!screenpage_is_open() && !pluginscreen_running() && pg_shown("Серия 10"));
 		capture("own-video-died");
+		back_btn_cb(NULL);
+		return true;
+	case 43: // three files of one name are one line
+		PO_WAIT(pv_list());
+		PO_TICKS(3);
+		assert(pg_shown("Сериалы") && pg_shown("Фильмы") && pg_shown("Космос") && pg_shown("Серий: 3") && !pv_says("Космос - "));
+		capture("own-video-series");
+		pg_click("Космос");
+		return true;
+	case 44:
+		PO_WAIT(pg_shown("Серия 3") && !pv_says("Готовлю"));
+		PO_TICKS(3);
+		assert(pg_shown("Серия 2 · Встреча") && !pg_shown("Все серии"));
+		capture("own-video-series-in");
+		pg_click("Серия 1");
+		return true;
+	case 45:
+		PO_WAIT(PV_FILM && pluginscreen_sounds());
+		return true;
+	case 46: // to its end: the next one is offered, and nothing begins by itself
+		PO_WAIT(PV_FILM && !pluginscreen_sounds() && !pluginscreen_awake());
+		PO_TICKS(8);
+		assert(PV_FILM && !pluginscreen_sounds());
+		capture("own-video-next");
+		po_line_lying(0, 2, true);
+		return true;
+	case 47:
+		PO_WAIT(pluginscreen_sounds());
+		PO_TICKS(3);
+		assert(PV_FILM && pluginscreen_awake());
+		capture("own-video-next-plays");
+		return true;
+	case 48:
+		PO_WAIT(PV_FILM && !pluginscreen_sounds() && !pluginscreen_awake());
+		PO_TICKS(3);
+		po_line_lying(1, 2, true); // to the list
+		return true;
+	case 49:
+		PO_WAIT(!screenpage_is_open() && !pluginscreen_running() && pg_shown("Все серии"));
+		PO_TICKS(3);
+		assert(pg_shown("Продолжить просмотр"));
+		capture("own-video-series-on");
+		back_btn_cb(NULL);
+		return true;
+	case 50:
+		PO_WAIT(pv_list() && pg_shown("Просмотрено 2 из 3"));
+		PO_TICKS(3);
+		assert(pv_says("Дальше: Серия 3"));
+		pg_top();
+		capture("own-video-series-begun");
+		lv_obj_send_event(lv_obj_get_parent(find_image(lv_screen_active(), &icon_music_settings)), LV_EVENT_CLICKED, NULL);
+		return true;
+	case 51:
+		PO_WAIT(pg_shown("Собирать сериалы по названию"));
+		capture("own-video-settings-series");
+		pg_click("Собирать сериалы по названию");
+		return true;
+	case 52:
+		PO_TICKS(8);
+		back_btn_cb(NULL);
+		return true;
+	case 53: // each by itself again; the folder is a series still
+		PO_WAIT(pv_list() && pg_shown("Космос - 03"));
+		PO_TICKS(3);
+		assert(!pg_shown("Космос") && pg_shown("Сериалы"));
+		capture("own-video-not-gathered");
 		return true;
 	default:
 		return false;
@@ -1563,6 +1631,8 @@ static bool po_tags(int step) {
 		snprintf(path, sizeof(path), "%s/New music/Разное/Тихая река - Берег.mp3", getenv("SONIX_SD_ROOT"));
 		char album[600] = "";
 		PO_WAIT(!pg_shown("Сохранить") && library_track_album(path, album, sizeof(album)) && !strcmp(album, "Берег"));
+		snprintf(path, sizeof(path), "%s/" TG_FOLDER "/02 Ночной экспресс.flac", getenv("SONIX_SD_ROOT"));
+		player_play_file(path); // from its beginning: it must not end on the way
 		player_sheet_open(false);
 		return true;
 	}
@@ -1616,6 +1686,7 @@ static bool po_tags(int step) {
 	case 37:
 		PO_WAIT(!player_sheet_is_open());
 		PO_TICKS(3);
+		player_play_file(path); // half a minute long: it is to last until the end of this
 		plugintile_open(plugins_slot("tags"));
 		return true;
 	case 38:
@@ -1838,7 +1909,7 @@ static void plugins_own_states(lv_timer_t *timer) {
 		const char *id;
 		bool (*run)(int step);
 		int steps;
-	} PLUGIN[] = {{"gameboy", po_gameboy, 41}, {"nes", po_nes, 25}, {"megadrive", po_megadrive, 25}, {"snes", po_snes, 25}, {"gamepad", po_gamepad, 27}, {"listening", po_listening, 33}, {"tags", po_tags, 52}, {"metronome", po_metronome, 25}, {"phones", po_phones, 18}, {"video", po_video, 43}};
+	} PLUGIN[] = {{"gameboy", po_gameboy, 41}, {"nes", po_nes, 25}, {"megadrive", po_megadrive, 25}, {"snes", po_snes, 25}, {"gamepad", po_gamepad, 27}, {"listening", po_listening, 33}, {"tags", po_tags, 52}, {"metronome", po_metronome, 25}, {"phones", po_phones, 18}, {"video", po_video, 54}};
 	static int start, step;
 	static size_t at;
 	const char *only = getenv("SONIX_UI_TEST_PLUGINS_OWN");

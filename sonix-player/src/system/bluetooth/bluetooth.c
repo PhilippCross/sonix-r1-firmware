@@ -264,10 +264,14 @@ static unsigned g_link_done; // moves when a JOB_LINK_RATE has been answered
 static pthread_cond_t link_done_cond = PTHREAD_COND_INITIALIZER;
 
 // What bluealsa says the stream arriving from a device on the other side is
-// carrying. Filled on the worker, read by the receiver page and by the capture
-// loop, neither of which may block on D-Bus.
+// carrying, and the codecs it can be moved to. Filled on the worker, read by the
+// receiver page and by the capture loop, neither of which may block on D-Bus.
 static bt_stream_t g_rx_stream;
-static unsigned g_rx_serial; // moves every time the worker reads the line above
+static char g_rx_codecs[BT_MAX_CODECS][BT_CODEC_MAX];
+static int g_rx_codec_count;
+static unsigned g_rx_serial;  // moves when one of them is another
+static unsigned g_rx_answers; // moves every time the worker has read the stream
+static unsigned g_rx_read_at; // btstack_source_serial() before it did
 
 static void post_job(const job_t *job);
 
@@ -3927,8 +3931,44 @@ static void do_set_receiver_codec(const char *codec) {
 static void do_read_receiver(void) {
 	char mac[BT_MAC_MAX];
 	btstack_stream_t info;
+	// Before the questions: what is announced while they are being answered makes
+	// the answers old.
+	unsigned at = btstack_source_serial();
 	bool sending = btstack_audio_source(mac, sizeof(mac));
 	bool have = sending && btstack_stream_info(mac, true, &info);
+
+	bt_stream_t fresh = {0};
+	if (have) {
+		snprintf(fresh.codec, sizeof(fresh.codec), "%s", info.codec);
+		fresh.rate = info.rate;
+		fresh.channels = info.channels;
+		fresh.bits = info.bits;
+	}
+	pthread_mutex_lock(&lock);
+	bool other = strcmp(fresh.codec, g_rx_stream.codec) != 0 || fresh.rate != g_rx_stream.rate || fresh.channels != g_rx_stream.channels || fresh.bits != g_rx_stream.bits;
+	g_rx_stream = fresh;
+	if (!have) {
+		g_rx_codec_count = 0;
+	}
+	bool list = have && (other || g_rx_codec_count == 0);
+	if (other) {
+		g_rx_serial++;
+		g_serial++;
+	}
+	g_rx_read_at = at;
+	g_rx_answers++; // the capture loop waits for this one: the rest can come after
+	pthread_mutex_unlock(&lock);
+
+	// The list is a property of the link, so it is read with a new stream and not
+	// when the button is pressed: the interface does not wait on the bus.
+	if (list) {
+		char offered[BT_MAX_CODECS][BT_CODEC_MAX];
+		int count = btstack_codecs_dir(mac, true, offered, BT_MAX_CODECS, NULL, 0);
+		pthread_mutex_lock(&lock);
+		memcpy(g_rx_codecs, offered, sizeof(offered[0]) * (size_t)count);
+		g_rx_codec_count = count;
+		pthread_mutex_unlock(&lock);
+	}
 
 	// What the sender is doing, read outright: bluez announces every later
 	// change, but nothing has been announced yet at the moment the link comes
@@ -3941,19 +3981,6 @@ static void do_read_receiver(void) {
 	} else {
 		btstack_forget_media();
 	}
-
-	pthread_mutex_lock(&lock);
-	if (have) {
-		snprintf(g_rx_stream.codec, sizeof(g_rx_stream.codec), "%s", info.codec);
-		g_rx_stream.rate = info.rate;
-		g_rx_stream.channels = info.channels;
-		g_rx_stream.bits = info.bits;
-	} else {
-		memset(&g_rx_stream, 0, sizeof(g_rx_stream));
-	}
-	g_rx_serial++;
-	g_serial++;
-	pthread_mutex_unlock(&lock);
 }
 
 static void do_media_command(const char *member) {
@@ -4000,9 +4027,6 @@ bool bluetooth_receiver_stream(bt_stream_t *out) {
 }
 
 // What the phone offered on the link that is up, and which of them it is using.
-// Unlike the headphone direction this is read on the spot rather than cached:
-// the list is only ever wanted while the receiver page is open, and a poll for
-// it would be a D-Bus round trip every half second for nothing.
 int bluetooth_receiver_codecs(char out[][BT_CODEC_MAX], int max, char *selected, int selected_size) {
 	if (selected && selected_size) {
 		selected[0] = '\0';
@@ -4011,11 +4035,17 @@ int bluetooth_receiver_codecs(char out[][BT_CODEC_MAX], int max, char *selected,
 		return 0;
 	}
 
-	char mac[BT_MAC_MAX];
-	if (!btstack_audio_source(mac, sizeof(mac))) {
+	if (!btstack_audio_source(NULL, 0)) {
 		return 0;
 	}
-	return btstack_codecs_dir(mac, true, out, max, selected, selected_size ? (size_t)selected_size : 0);
+	pthread_mutex_lock(&lock);
+	int count = g_rx_codec_count < max ? g_rx_codec_count : max;
+	memcpy(out, g_rx_codecs, sizeof(out[0]) * (size_t)count);
+	if (selected && selected_size) {
+		snprintf(selected, (size_t)selected_size, "%s", g_rx_stream.codec);
+	}
+	pthread_mutex_unlock(&lock);
+	return count;
 }
 
 bool bluetooth_receiver_track(bt_track_t *out) {
@@ -4044,9 +4074,24 @@ unsigned bluetooth_receiver_stream_serial(void) {
 	pthread_mutex_lock(&lock);
 	unsigned now = g_rx_serial;
 	pthread_mutex_unlock(&lock);
-	// The metadata moves on its own, announced by the sender rather than
-	// noticed here, so it carries its own counter into this one.
-	return now + btstack_media_serial();
+	return now;
+}
+
+unsigned bluetooth_receiver_track_serial(void) { return btstack_media_serial(); }
+
+unsigned bluetooth_receiver_answers(void) {
+	pthread_mutex_lock(&lock);
+	unsigned now = g_rx_answers;
+	pthread_mutex_unlock(&lock);
+	return now;
+}
+
+bool bluetooth_receiver_current(void) {
+	unsigned at = btstack_source_serial();
+	pthread_mutex_lock(&lock);
+	bool current = g_rx_answers != 0 && g_rx_read_at == at;
+	pthread_mutex_unlock(&lock);
+	return current;
 }
 
 void bluetooth_refresh_receiver(void) {
@@ -4170,7 +4215,7 @@ static bool queue_has(job_type_t type) {
 
 // Caller holds lock, so admission and visible intent can change together.
 static bool enqueue_job_locked(const job_t *job) {
-	bool duplicate = job->type == JOB_REFRESH && queue_has(JOB_REFRESH);
+	bool duplicate = (job->type == JOB_REFRESH || job->type == JOB_RX_INFO) && queue_has(job->type);
 	if (duplicate)
 		return true;
 	if (queue_count == JOB_QUEUE_LEN)

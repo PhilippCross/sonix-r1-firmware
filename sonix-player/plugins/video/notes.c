@@ -58,10 +58,15 @@ int notes_read(void) {
 note_t *note_at(int i) { return &notes[i]; }
 
 note_t *note_of(const char *path) {
+	static int last; // a folder gives its files in the same order each time: it is the next one
 	notes_read();
-	for (int i = 0; i < count; i++)
-		if (!strcmp(notes[i].path, path))
-			return &notes[i];
+	for (int i = 1; i <= count; i++) {
+		note_t *note = &notes[(last + i) % count];
+		if (!strcmp(note->path, path)) {
+			last = (int)(note - notes);
+			return note;
+		}
+	}
 	return NULL;
 }
 

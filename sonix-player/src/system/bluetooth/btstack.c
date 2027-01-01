@@ -75,6 +75,10 @@ static unsigned pcm_bitrate_serial;
 static char rx_addr[MAX_PCMS][BT_ADDR_MAX];
 static int rx_count;
 
+// Moves when there may be something new to ask about a device streaming in: its
+// PCM was built, went away or changed, or its AVRCP player did. Under `lock`.
+static unsigned source_serial;
+
 // bluez's A2DP transports and the State each last announced, by object path.
 // Kept per transport rather than per device because a device can have two, one
 // of them an orphan that sits idle next to the live one. Filled from signals
@@ -120,9 +124,17 @@ static char media_status[32];
 static btstack_track_t media_track;
 static unsigned media_track_serial;
 
-// Paths belong to the worker, unlike the caches the reader updates below.
+// Paths belong to the worker, unlike the caches the reader updates below. The
+// address without a path: that device has no player object, which is as much worth
+// remembering. Both hold for as long as source_serial stays what it was.
 static char media_player_path[OBJECT_PATH_MAX];
 static char media_player_address[BT_ADDR_MAX];
+static unsigned media_player_serial;
+
+static void media_player_forget(void) {
+	media_player_path[0] = '\0';
+	media_player_address[0] = '\0';
+}
 
 // The caller holds lock. No callback, RPC or disconnect is allowed here.
 static void invalidate_caches_locked(void) {
@@ -130,6 +142,7 @@ static void invalidate_caches_locked(void) {
 	pcm_bitrate_count = 0;
 	pcm_bitrate_serial++;
 	sink_serial++;
+	source_serial++;
 	transport_serial++;
 	headset_battery_serial++;
 	media_status[0] = '\0';
@@ -428,6 +441,23 @@ static bool read_transport_state(dbus_reader_t *r, char *state, size_t size) {
 static bool path_is_a2dp_sink(const char *path) { return strncmp(path, "/org/bluealsa/", 14) == 0 && strstr(path, "/a2dpsrc/sink") != NULL; }
 
 static bool path_is_a2dp_source(const char *path) { return strncmp(path, "/org/bluealsa/", 14) == 0 && strstr(path, "/a2dpsnk/source") != NULL; }
+
+// /org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF/player0
+static bool path_is_player(const char *path) { return strncmp(path, "/org/bluez/", 11) == 0 && strstr(path, "/dev_") != NULL && strstr(path, "/player") != NULL; }
+
+static void source_moved(dbus_conn_t *c) {
+	if (!lock_current(c))
+		return;
+	source_serial++;
+	pthread_mutex_unlock(&lock);
+}
+
+unsigned btstack_source_serial(void) {
+	pthread_mutex_lock(&lock);
+	unsigned now = source_serial;
+	pthread_mutex_unlock(&lock);
+	return now;
+}
 
 // Caller holds lock. A reset also invalidates in-flight property snapshots.
 static bool pcm_bitrate_registered(const char *address) {
@@ -860,8 +890,11 @@ static void on_signal(dbus_conn_t *c, const dbus_msg_t *m, void *user) {
 			if (!lock_current(c))
 				return;
 			pcm_add(rx_addr, &rx_count, address);
+			source_serial++;
 			pthread_mutex_unlock(&lock);
 			fprintf(stderr, "btstack: %s is streaming to this device\n", address);
+		} else if (path_is_player(path)) {
+			source_moved(c);
 		}
 		note_change();
 		return;
@@ -899,8 +932,11 @@ static void on_signal(dbus_conn_t *c, const dbus_msg_t *m, void *user) {
 			if (!lock_current(c))
 				return;
 			pcm_remove(rx_addr, &rx_count, address);
+			source_serial++;
 			pthread_mutex_unlock(&lock);
 			fprintf(stderr, "btstack: %s has stopped streaming to this device\n", address);
+		} else if (path_is_player(path)) {
+			source_moved(c);
 		}
 		note_change();
 		return;
@@ -921,6 +957,8 @@ static void on_signal(dbus_conn_t *c, const dbus_msg_t *m, void *user) {
 		if (!dbus_r_string(&r, iface, sizeof(iface))) {
 			return;
 		}
+		if (!strcmp(iface, BALSA_PCM_IFACE) && path_is_a2dp_source(m->path))
+			source_moved(c); // the codec or the rate, without a new PCM for it
 		if (!strcmp(iface, BALSA_PCM_IFACE) && path_is_a2dp_sink(m->path)) {
 			char address[BT_ADDR_MAX];
 			unsigned bitrate = 0;
@@ -1010,6 +1048,7 @@ static void on_signal(dbus_conn_t *c, const dbus_msg_t *m, void *user) {
 					}
 				}
 			}
+			return; // all of it is in the caches: no device is another for it
 		}
 	}
 
@@ -1217,8 +1256,7 @@ void btstack_close(void) {
 	pthread_mutex_unlock(&lock);
 	if (c)
 		dbus_disconnect(c); // Worker only; joins the old reader before reuse.
-	media_player_path[0] = '\0';
-	media_player_address[0] = '\0';
+	media_player_forget();
 }
 
 bool btstack_rebind_needed(void) {
@@ -1870,8 +1908,9 @@ bool btstack_stream_info(const char *address, bool receiving, btstack_stream_t *
 
 // The player object the remote device registered, if it registered one. bluez
 // numbers them per device (/player0, /player1 ...) and reuses the numbers
-// across reconnections, so the path is looked up rather than remembered.
-static bool remote_player_path(dbus_conn_t *c, const char *address, char *out, size_t size) {
+// across reconnections. Sets `answered` when bluez said, one way or the other.
+static bool remote_player_path(dbus_conn_t *c, const char *address, char *out, size_t size, bool *answered) {
+	*answered = false;
 	char prefix[OBJECT_PATH_MAX];
 	if (!device_path(address, prefix, sizeof(prefix))) {
 		return false;
@@ -1914,10 +1953,27 @@ static bool remote_player_path(dbus_conn_t *c, const char *address, char *out, s
 
 		if (is_player && strncmp(path, prefix, prefix_len) == 0 && path[prefix_len] == '/') {
 			snprintf(out, size, "%s", path);
-			return connection_current(c);
+			return *answered = connection_current(c);
 		}
 	}
+	*answered = connection_current(c);
 	return false;
+}
+
+// The same, remembered. Looking it up costs a GetManagedObjects -- every object
+// bluez has, with every property of each -- for every key pressed and every
+// reading, and a computer that registers no player at all would pay it each time.
+static bool media_player(dbus_conn_t *c, const char *address, char *out, size_t size) {
+	unsigned now = btstack_source_serial();
+	if (strcmp(media_player_address, address) != 0 || media_player_serial != now) {
+		bool answered;
+		if (!remote_player_path(c, address, media_player_path, sizeof(media_player_path), &answered))
+			media_player_path[0] = '\0';
+		snprintf(media_player_address, sizeof(media_player_address), "%s", answered ? address : "");
+		media_player_serial = now;
+	}
+	snprintf(out, size, "%s", media_player_path);
+	return out[0] != '\0';
 }
 
 bool btstack_media_track(btstack_track_t *out) {
@@ -1947,12 +2003,6 @@ bool btstack_media_status(char *out, size_t size) {
 	return out[0] != '\0';
 }
 
-// The player object of the device that is streaming, remembered between polls.
-// Looking it up costs a GetManagedObjects -- every object bluez has, with every
-// property of each -- and this is asked once a second while a device is
-// streaming. The path is only worth what the Get on it answers, so a Get that
-// fails throws it away and the next poll looks it up again.
-
 static bool player_property(dbus_conn_t *c, const char *path, const char *name, const char *expect, dbus_reader_t *out) {
 	if (!connection_current(c))
 		return false;
@@ -1975,13 +2025,7 @@ void btstack_refresh_media_status(const char *address) {
 	}
 
 	char path[OBJECT_PATH_MAX];
-	if (strcmp(media_player_address, address) == 0 && media_player_path[0]) {
-		snprintf(path, sizeof(path), "%s", media_player_path);
-	} else if (remote_player_path(c, address, path, sizeof(path))) {
-		snprintf(media_player_path, sizeof(media_player_path), "%s", path);
-		snprintf(media_player_address, sizeof(media_player_address), "%s", address);
-	} else {
-		media_player_path[0] = '\0';
+	if (!media_player(c, address, path, sizeof(path))) {
 		return;
 	}
 
@@ -2005,7 +2049,7 @@ void btstack_refresh_media_status(const char *address) {
 	}
 
 	if (!answered_status && !answered_track) {
-		media_player_path[0] = '\0'; // the object went away or was renumbered
+		media_player_forget(); // the object went away or was renumbered
 		return;
 	}
 
@@ -2027,8 +2071,7 @@ void btstack_refresh_media_status(const char *address) {
 }
 
 void btstack_forget_media(void) {
-	media_player_path[0] = '\0';
-	media_player_address[0] = '\0';
+	media_player_forget();
 
 	btstack_track_t empty;
 	memset(&empty, 0, sizeof(empty));
@@ -2052,10 +2095,11 @@ bool btstack_media_command(const char *address, const char *member) {
 	}
 
 	char path[OBJECT_PATH_MAX];
-	if (remote_player_path(c, address, path, sizeof(path))) {
+	if (media_player(c, address, path, sizeof(path))) {
 		if (call_ok(BLUEZ_SERVICE, path, BLUEZ_MEDIA_PLAYER_IFACE, member, CALL_MS)) {
 			return true;
 		}
+		media_player_forget();
 	}
 
 	// No player object, or it refused. MediaControl1 on the device itself is

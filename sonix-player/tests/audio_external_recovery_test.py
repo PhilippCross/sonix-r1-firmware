@@ -54,7 +54,9 @@ def mutate_function(source, name, before, after):
 
 functions = ('external_write_cancelled', 'external_reopen_pcm_locked',
              'external_wait_room', 'audio_external_begin_latency',
-             'audio_external_write', 'audio_external_end')
+             'audio_external_write', 'audio_external_end', 'audio_external_begun')
+helpers = ('external_close_locked', 'external_lose_locked', 'external_find_again')
+functions = helpers + functions
 for name in functions:
     function(text, name)
 begin = function(text, 'audio_external_begin_latency')
@@ -64,7 +66,7 @@ assert 'uint64_t stalled = paused_clock_ms() - last_progress_ms;' in write
 assert 'if (external_write_cancelled())' in write
 assert 'if (++recoveries > 1)' in write
 reopen = function(text, 'external_reopen_pcm_locked')
-assert 'external_open_locked()' not in reopen
+assert 'external_open_locked(' not in reopen
 assert 'open_pcm_device(external_channels, external_dev_rate, external_dev_bits' in reopen
 
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -122,8 +124,8 @@ with tempfile.TemporaryDirectory(prefix='sonix-external-recovery-') as temporary
         run_fixture('unbounded-no-progress-negative', unbounded, 'timeout')
 
         reset_converter = mutate_function(text, 'external_reopen_pcm_locked',
-                                          '\tsnd_pcm_drop(external_pcm);',
-                                          '\tbt_resample_close(&external_conv);\n\tsnd_pcm_drop(external_pcm);')
+                                          '\texternal_close_locked();',
+                                          '\tbt_resample_close(&external_conv);\n\texternal_close_locked();')
         run_fixture('converter-reset-negative', reset_converter, 'assertion')
 
         begin_start, begin_end = function_range(text, 'audio_external_begin_latency')
@@ -143,6 +145,11 @@ with tempfile.TemporaryDirectory(prefix='sonix-external-recovery-') as temporary
         assert body.count(cancel_check) == 2
         no_cancel = text[:start] + body.replace(cancel_check, '') + text[end:]
         run_fixture('removed-cancel-negative', no_cancel, 'timeout')
+
+        never_again = mutate_function(text, 'audio_external_write',
+                                      'external_pcm ? !external_follow_output() : !external_find_again()',
+                                      '!external_pcm || !external_follow_output()')
+        run_fixture('lost-output-never-again-negative', never_again, 'assertion')
 
 assert hashlib.sha256(candidate.read_bytes()).hexdigest() == source_hash, 'Production source changed during checks'
 if args.results:

@@ -22,7 +22,7 @@ typedef struct {
 	bool here; // it is on the card: for the list
 } note_t;
 
-#define NOTES 600
+#define NOTES 1500
 
 int notes_read(void); // how many
 note_t *note_at(int i);

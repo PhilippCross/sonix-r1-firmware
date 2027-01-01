@@ -307,6 +307,9 @@ TARGET_OBJS = $(APP_SRCS:src/%.c=build_target/%.o) \
 # Opt-in native UI regression runner; never linked into the device binary.
 ifeq ($(UI_TEST),1)
 HOST_BIN = sonix_player_host_ui_test
+# What the control centre's scenario says about the radios and the modes, for want
+# of a network, headphones and a phone (tests/graphite_shade.inc).
+HOST_LDFLAGS += $(foreach f,wifi_get_status wifi_get_enabled bluetooth_get_enabled bluetooth_connected_device btreceiver_is_active usbdac_is_active,-Wl,--wrap=$(f))
 HOST_OBJS := $(filter-out build_host/main.o,$(HOST_OBJS)) build_host/tests/main.o build_host/tests/graphite_ui_test.o
 build_host/tests/main.o: src/main.c
 	@mkdir -p $(dir $@)

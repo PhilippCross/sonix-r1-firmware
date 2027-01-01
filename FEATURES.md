@@ -1,5 +1,35 @@
 ﻿# Features
 
+## The Bluetooth receiver, the shade, series (1.6.3-beta1)
+
+- **The receiver loses less.** An output that went away, headphones switched off or a DAC pulled
+  out, is looked for again, from twice a second down to every four seconds, and the sound goes
+  on by itself. Reading the radio waits 200 ms at most, so leaving is at once; a page left and
+  entered again quickly begins anew and does not play what was left over; a phone that changes
+  its rate between two tracks opens the output on the new terms.
+- **And asks less.** The daemon is asked when it has signalled that something changed, and every
+  ten seconds to be sure; before it was several requests every quarter of a second. Which
+  player on the phone has the title is remembered until that one goes away. The page writes a
+  label only when its text is another one, and the list of codecs comes from what is known.
+  `tests/btreceiver_test.c`, `tests/btstack_protocol_test.c`, `tests/audio_external_recovery_test.py`.
+- **The shade opens everywhere**: in the receiver, in the USB DAC and in Wi-Fi transfer as well.
+  What would break the mode it is opened in is faint and says to leave the mode first.
+- The Wi-Fi button has the name of the network under it and Bluetooth that of the headphones,
+  as long as they are connected.
+- **Edit** at the bottom of the shade pulled all the way down opens the order of its buttons.
+- The page behind it darkens in six steps and only where the shade does not lie, which is a
+  quarter to a third less work for each picture of its way. `SONIX_UI_TEST_SHADE`.
+- **Video 1.2.0: series.** A folder of films is a series, in `MP_ROOT` as well; films in no
+  folder that are called the same and have different numbers are gathered into one, which can
+  be switched off. The list has what was begun, the series with how many parts were seen,
+  and the other films. A series begins with the part to go on with, the first of the next
+  season after the last of this one. At the end of a part the next one is offered; nothing
+  begins by itself. A film left at its credits counts as seen. Up to 1500 films, 600 before.
+  `tests/film_shelf_test.c`, `tests/film_pages_test.py`, `SONIX_UI_TEST_PLUGINS_OWN=video`.
+- Going back from a plugin's page where something was changed makes all the pages before it
+  anew, not only the last one.
+- None of this has been tried on a real player yet.
+
 ## Plugins (1.6.1)
 
 - What the firmware has no room for lives on the card. The "Plugins" tile opens the catalogue:
