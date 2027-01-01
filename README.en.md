@@ -12,15 +12,17 @@ Open-source firmware with an interface of its own for the HiBy R1. The cover fol
 
 ## New in 1.6
 
-> Version 1.6.1 is still a test build. To get it, turn on "Test builds" in "Settings → System → Update firmware", or take the file from [Releases](https://github.com/PhilippCross/sonix-r1-firmware/releases). The latest regular version is 1.5.6.
+> Version 1.6.2 is still a test build. To get it, turn on "Test builds" in "Settings → System → Update firmware", or take the file from [Releases](https://github.com/PhilippCross/sonix-r1-firmware/releases). The latest regular version is 1.5.6.
 
 <p align="center"><img src="screenshots/1.6/en/new.gif" width="500" alt="Plugins, games, video, statistics and new colours"></p>
 
-- **Plugin store.** New functions are installed to the card right on the player and take no room in the firmware.
+- **Plugin catalogue.** New functions are installed to the card right on the player and take no room in the firmware.
 - **Video player.** MP4, AVI and MKV from the card, subtitles, resumes where you stopped.
 - **Retro games.** Game Boy, NES, Mega Drive and SNES with save states.
 - **Bluetooth gamepads.** They work in games and films, and the on-screen buttons step aside.
 - **Statistics.** How much, what and when you listened, with a portrait of you as a listener and achievements.
+- **Covers and tags.** "Find cover" right in the player's menu, tags edited on the player itself, garbled Cyrillic repaired.
+- **Headphone test.** Sides, phase, frequencies, bass, balance and noise.
 - **Spotify.** A plugin as well; needs Premium.
 - **24 tiles** on four pages of the home screen.
 - **15 accent colours**, each with a shade of its own for the dark and the light theme.
@@ -35,12 +37,12 @@ Open-source firmware with an interface of its own for the HiBy R1. The cover fol
 - **Gestures.** Swipe the cover to change the track; the neighbouring covers are loaded in advance.
 - **An interface to your taste.** Two looks for the tiles, two for the Now Playing screen, dark and light themes, nine palettes, 15 accent colours or the colour of the cover.
 - **Large text.** Three text sizes and 12 languages.
-- **Plugins.** Video, emulators, listening statistics, a metronome and Spotify, only if you want them.
+- **Plugins.** Video, emulators, covers and tags, a headphone test, listening statistics, a metronome and Spotify, only if you want them.
 - **Audiobooks, podcasts and reading.** Chapters, bookmarks, speed from 0.5 to 2×, offline books from Yandex Music and Zvuk, an EPUB reader.
 
 ## Plugins
 
-The Plugins tile on the home screen opens the store. The player takes the list and the files from this project's page, checks the signature and puts the plugin on the card. Each one can have a tile of its own.
+The Plugins tile on the home screen opens the catalogue. The player takes the list and the files from this project's page, checks the signature and puts the plugin on the card. Each one can have a tile of its own.
 
 | Plugin | What it does | Where the files go |
 | --- | --- | --- |
@@ -49,6 +51,8 @@ The Plugins tile on the home screen opens the store. The player takes the list a
 | NES | NES and Famicom games | `Games/NES` |
 | Mega Drive | Sega Mega Drive and Genesis games | `Games/MD` |
 | SNES | Super Nintendo and Super Famicom games | `Games/SNES` |
+| Tags | finds covers, edits tags, repairs garbled Cyrillic; needs firmware 1.6.2 | — |
+| Headphones | six sounds to check headphones with | — |
 | Statistics | how much, what and when you listened | — |
 | Metronome | 30 to 250 beats a minute, accents, tap tempo | — |
 | Spotify | the Spotify catalogue, needs Premium | — |
@@ -66,6 +70,12 @@ Best of all is video as made for the PSP: 480 × 272, H.264 or MPEG-4, AAC sound
 <p align="center"><img src="screenshots/1.6/en/games.gif" width="500" alt="Mega Drive and SNES"></p>
 
 Hold the player upright or on its side. There are save states, and the games' own saves are kept in `Games/Saves`. A Bluetooth gamepad connects the way headphones do: "Settings → Bluetooth". If its buttons are mixed up, set them up again on the player itself.
+
+**Covers and tags**
+
+![Covers and headphones](screenshots/1.6/en/covers.png)
+
+"Find cover" is in the menu of a track, on the Now Playing screen and in lists, and in the menu of an album. The plugin searches Deezer and iTunes; the picture you choose goes into the album's folder and shows up in the player at once. Tags can be edited for one track or a whole folder, and filled in from the internet or from the names of files.
 
 **Statistics**
 
@@ -161,7 +171,7 @@ Tracks, albums, artists, genres, years and folders. One search over the card and
 
 **And more**
 
-- [Plugins](#plugins): a video player, listening statistics, a metronome, Spotify, and Game Boy, NES, Mega Drive and SNES emulators. Bluetooth gamepads work in games and films.
+- [Plugins](#plugins): a video player, covers and tags, a headphone test, listening statistics, a metronome, Spotify, and Game Boy, NES, Mega Drive and SNES emulators. Bluetooth gamepads work in games and films.
 - A file manager and an image viewer.
 
 </details>
@@ -203,11 +213,18 @@ Tracks, albums, artists, genres, years and folders. One search over the card and
 
 ## What's new
 
-**1.6.1, still a test build**
+**1.6.2, still a test build**
 
-- Plugins: a store on the home screen, everything is installed to the card right on the player.
+- "Find cover" in the menu of a track and of an album, through the Tags plugin.
+- The Tags plugin: edit the tags of a track or a folder, fill them in from the internet, find albums without covers, repair garbled Cyrillic.
+- The Headphones plugin: sides, phase, all frequencies, bass and rattle, balance, noise.
+- The home screen and the lists under the mini player take less of the processor to draw.
+
+**1.6.1, a test build**
+
+- Plugins: a catalogue on the home screen, everything is installed to the card right on the player.
 - A video player, listening statistics, NES, Mega Drive and SNES emulators, Spotify.
-- Game Boy and the metronome are plugins now too. After the update install them once from the store; settings and saves stay. Game Boy now takes half the processor time.
+- Game Boy and the metronome are plugins now too. After the update install them once from the catalogue; settings and saves stay. Game Boy now takes half the processor time.
 - Bluetooth gamepads for the emulators and the video player.
 - 24 tiles on four pages instead of 18.
 - 15 accent colours instead of 7.
